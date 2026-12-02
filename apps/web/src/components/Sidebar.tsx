@@ -114,6 +114,14 @@ import {
   resolveUsualProviderInstanceId,
 } from "./sidebar/forkUsualThreadContext";
 import {
+  HideUpstashButton,
+  isUpstashProjectGroup,
+  isUpstashWorkspaceRoot,
+  pickUpstashIconGroup,
+  projectsShownWhileHidingUpstash,
+  useHideUpstash,
+} from "./sidebar/forkHideUpstash";
+import {
   pickableProjectGroups,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
@@ -1049,6 +1057,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const environmentMachineById = useEnvironmentMachines();
   const projectGroupsRef = useRef(projectGroups);
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
+  const [hideUpstash, setHideUpstash] = useHideUpstash();
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
   const [projectScopeMenuState, dispatchProjectScopeMenu] = useReducer(
     reduceSidebarProjectScopeMenuState,
@@ -1179,10 +1188,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     isSearching: isSearchingThreads,
     scopedProjectKeys: chosenScopeProjectKeys,
     delegatedUnderParent,
-    findThread: (key) => threads.find((candidate) => threadShellKey(candidate) === key),
+    // A thread hidden as Upstash stays hidden, so it must not undo a picked project.
+    findThread: (key) => {
+      const thread = threads.find((candidate) => threadShellKey(candidate) === key);
+      const workspaceRoot = thread
+        ? projectByKey.get(`${thread.environmentId}:${thread.projectId}`)?.workspaceRoot
+        : undefined;
+      return hideUpstash && workspaceRoot !== undefined && isUpstashWorkspaceRoot(workspaceRoot)
+        ? undefined
+        : thread;
+    },
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
-  const projectScopeKey = projectScopeKeys.length === 0 ? null : projectScopeKeys.join("\n");
+  // Hiding Upstash scopes the list whenever no picked project does; a route reveal never undoes it.
+  const hiddenUpstashScope =
+    revealWidensScope || chosenProjectGroups.length === 0
+      ? projectsShownWhileHidingUpstash(hideUpstash, projects)
+      : null;
+  const projectScopeKey =
+    projectScopeKeys.length === 0
+      ? hiddenUpstashScope === null
+        ? null
+        : "hide-upstash"
+      : projectScopeKeys.join("\n");
   const toggleProjectScopeKey = (key: string) =>
     setProjectScopeKeys(
       projectScopeKeys.includes(key)
@@ -1227,12 +1255,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
-  const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
+  const scopedProjectKeys =
+    hiddenUpstashScope !== null
+      ? new Set(hiddenUpstashScope.map((project) => `${project.environmentId}:${project.id}`))
+      : revealWidensScope
+        ? null
+        : chosenScopeProjectKeys;
   const threadSearch = useThreadSearch(
     connectedEnvironmentIds,
     threadSearchQuery,
     scopedProjectGroups.length === 0
-      ? {}
+      ? hiddenUpstashScope === null
+        ? {}
+        : { projectIds: hiddenUpstashScope.map((project) => project.id) }
       : { projectIds: scopedProjectRefs.map((projectRef) => projectRef.projectId) },
   );
   const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
@@ -1404,7 +1439,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     folderGroups: boringSidebarEnabled
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+          [...scopeGroups, ...projectGroups.filter((project) => project.archived)].filter(
+            (project) => !(hiddenUpstashScope !== null && isUpstashProjectGroup(project)),
+          )
         : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) =>
@@ -3364,6 +3401,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     </ComboboxList>
                   </ComboboxPopup>
                 </Combobox>
+              }
+              forkLeadingAction={
+                hideUpstash ||
+                projects.some((project) => isUpstashWorkspaceRoot(project.workspaceRoot)) ? (
+                  <HideUpstashButton
+                    hidden={hideUpstash}
+                    project={pickUpstashIconGroup(scopeGroups)}
+                    onToggle={() => {
+                      clearSelection();
+                      setHideUpstash(!hideUpstash);
+                      scrollSidebarToTop(sidebarContentRef.current);
+                    }}
+                  />
+                ) : null
               }
               onNewThread={handleNewThreadClick}
               newThreadDisabled={projects.length === 0}
