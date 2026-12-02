@@ -5,6 +5,7 @@ import {
   isUpstashWorkspaceRoot,
   pickUpstashIconGroup,
   projectsShownByUpstashFilter,
+  upstashFilterFromShortcut,
   upstashFilterShowsGroup,
 } from "./forkHideUpstash";
 
@@ -56,5 +57,25 @@ describe("forkHideUpstash", () => {
     expect(pickUpstashIconGroup([mixed, os, root])).toBe(root);
     expect(pickUpstashIconGroup([mixed, os])).toBe(os);
     expect(pickUpstashIconGroup([mixed])).toBeNull();
+  });
+
+  it("maps Mod+Alt+U to only and Mod+Alt+Shift+U to hide, per platform", () => {
+    const key = (over: Partial<KeyboardEvent>, altGraph = false) => ({
+      code: "KeyU",
+      altKey: true,
+      shiftKey: false,
+      metaKey: false,
+      ctrlKey: false,
+      repeat: false,
+      getModifierState: (modifier: string) => modifier === "AltGraph" && altGraph,
+      ...over,
+    });
+    expect(upstashFilterFromShortcut(key({ metaKey: true }), true)).toBe("only");
+    expect(upstashFilterFromShortcut(key({ metaKey: true, shiftKey: true }), true)).toBe("hide");
+    expect(upstashFilterFromShortcut(key({ ctrlKey: true }), false)).toBe("only");
+    expect(upstashFilterFromShortcut(key({ ctrlKey: true }), true)).toBeNull();
+    expect(upstashFilterFromShortcut(key({ metaKey: true, altKey: false }), true)).toBeNull();
+    expect(upstashFilterFromShortcut(key({ metaKey: true, repeat: true }), true)).toBeNull();
+    expect(upstashFilterFromShortcut(key({ ctrlKey: true }, true), false)).toBeNull();
   });
 });

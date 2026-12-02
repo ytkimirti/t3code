@@ -1,8 +1,11 @@
 import { Schema } from "effect";
 import { useGT } from "gt-react";
 import { BriefcaseBusinessIcon, EyeOffIcon } from "lucide-react";
+import { useEffect, useEffectEvent } from "react";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { formatShortcutLabel } from "../../keybindings";
 import { cn } from "~/lib/utils";
 import { ProjectFavicon } from "../ProjectFavicon";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
@@ -88,6 +91,31 @@ export function projectsShownByUpstashFilter<T extends ScopableProject>(
   return shown.length === projects.length ? null : shown;
 }
 
+/** Mod+Alt+U: only Upstash. Mod+Alt+Shift+U: hide Upstash. Pressing the active one shows all. */
+export function upstashFilterFromShortcut(
+  event: Pick<
+    KeyboardEvent,
+    "code" | "altKey" | "shiftKey" | "metaKey" | "ctrlKey" | "repeat" | "getModifierState"
+  >,
+  mac: boolean,
+): Exclude<UpstashFilter, "all"> | null {
+  const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  if (event.code !== "KeyU" || !event.altKey || !mod || event.repeat) return null;
+  // Windows reports AltGr as Ctrl+Alt, and AltGr+U types a character on some layouts.
+  if (event.getModifierState("AltGraph")) return null;
+  return event.shiftKey ? "hide" : "only";
+}
+
+const shortcutLabel = (shiftKey: boolean) =>
+  formatShortcutLabel({
+    key: "u",
+    modKey: true,
+    altKey: true,
+    shiftKey,
+    ctrlKey: false,
+    metaKey: false,
+  });
+
 export function UpstashFilterButtons(props: {
   readonly filter: UpstashFilter;
   readonly project: SidebarProjectSnapshot | null;
@@ -98,14 +126,31 @@ export function UpstashFilterButtons(props: {
   const hidden = filter === "hide";
   const only = filter === "only";
   const toggle = (next: UpstashFilter) => onChange(filter === next ? "all" : next);
+  const onShortcut = useEffectEvent((next: UpstashFilter) => toggle(next));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keyboard shortcut listener
+  useEffect(() => {
+    const mac = isMacPlatform(navigator.platform);
+    const onKeyDown = (event: KeyboardEvent) => {
+      const next = upstashFilterFromShortcut(event, mac);
+      if (next === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onShortcut(next);
+    };
+    // Capture phase: the terminal stops propagation of keys it encodes as shell input.
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
   return (
     <>
       <SidebarHeaderIconButton
         label={gt("Show only Upstash threads")}
         tooltip={
           only
-            ? gt("Only Upstash threads shown: click to show all")
-            : gt("Show only Upstash threads")
+            ? gt("Only Upstash threads shown: click to show all ({shortcut})", {
+                shortcut: shortcutLabel(false),
+              })
+            : gt("Show only Upstash threads ({shortcut})", { shortcut: shortcutLabel(false) })
         }
         aria-pressed={only}
         onClick={() => toggle("only")}
@@ -121,7 +166,13 @@ export function UpstashFilterButtons(props: {
       </SidebarHeaderIconButton>
       <SidebarHeaderIconButton
         label={gt("Hide Upstash threads")}
-        tooltip={hidden ? gt("Upstash threads hidden: click to show") : gt("Hide Upstash threads")}
+        tooltip={
+          hidden
+            ? gt("Upstash threads hidden: click to show ({shortcut})", {
+                shortcut: shortcutLabel(true),
+              })
+            : gt("Hide Upstash threads ({shortcut})", { shortcut: shortcutLabel(true) })
+        }
         aria-pressed={hidden}
         onClick={() => toggle("hide")}
       >
