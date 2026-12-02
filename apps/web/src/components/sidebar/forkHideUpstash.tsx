@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { useGT } from "gt-react";
-import { BriefcaseBusinessIcon } from "lucide-react";
+import { BriefcaseBusinessIcon, EyeOffIcon } from "lucide-react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
@@ -9,6 +9,10 @@ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
 
 const HIDE_UPSTASH_KEY = "t3code:sidebar:hide-upstash";
+const ONLY_UPSTASH_KEY = "t3code:sidebar:only-upstash";
+
+/** `hide`: every project but Upstash. `only`: Upstash projects alone. */
+export type UpstashFilter = "all" | "hide" | "only";
 
 interface ScopableProject {
   readonly environmentId: string;
@@ -33,6 +37,20 @@ export function isUpstashProjectGroup(group: ProjectGroup): boolean {
   );
 }
 
+/** A folder stays while the filter shows any of its projects. */
+export function upstashFilterShowsGroup(filter: UpstashFilter, group: ProjectGroup): boolean {
+  if (filter === "hide") return !isUpstashProjectGroup(group);
+  if (filter === "only") {
+    return group.memberProjects.some((member) => isUpstashWorkspaceRoot(member.workspaceRoot));
+  }
+  return true;
+}
+
+export function upstashFilterHidesRoot(filter: UpstashFilter, workspaceRoot: string): boolean {
+  if (filter === "all") return false;
+  return isUpstashWorkspaceRoot(workspaceRoot) === (filter === "hide");
+}
+
 /** The `upstash` folder's own project, so the icon does not follow sidebar order. */
 export function pickUpstashIconGroup<T extends ProjectGroup>(groups: readonly T[]): T | null {
   return (
@@ -42,51 +60,85 @@ export function pickUpstashIconGroup<T extends ProjectGroup>(groups: readonly T[
   );
 }
 
-export function useHideUpstash() {
-  return useLocalStorage(HIDE_UPSTASH_KEY, false, Schema.Boolean);
+/** Two stored flags, so the hide setting saved before `only` existed carries over. */
+export function useUpstashFilter(): [UpstashFilter, (filter: UpstashFilter) => void] {
+  const [hide, setHide] = useLocalStorage(HIDE_UPSTASH_KEY, false, Schema.Boolean);
+  const [only, setOnly] = useLocalStorage(ONLY_UPSTASH_KEY, false, Schema.Boolean);
+  const filter: UpstashFilter = hide ? "hide" : only ? "only" : "all";
+  const setFilter = (next: UpstashFilter) => {
+    setHide(next === "hide");
+    setOnly(next === "only");
+  };
+  return [filter, setFilter];
 }
 
 /**
- * Hiding Upstash scopes the sidebar to every other project, as picking them all
- * in the project menu would. A project chosen in that menu wins over it.
+ * The filter scopes the sidebar to the projects it shows, as picking them all in
+ * the project menu would. A project chosen in that menu wins over it. Null when
+ * the filter would show every project.
  */
-export function projectsShownWhileHidingUpstash<T extends ScopableProject>(
-  hidden: boolean,
+export function projectsShownByUpstashFilter<T extends ScopableProject>(
+  filter: UpstashFilter,
   projects: readonly T[],
 ): T[] | null {
-  if (!hidden || !projects.some((project) => isUpstashWorkspaceRoot(project.workspaceRoot))) {
-    return null;
-  }
-  return projects.filter((project) => !isUpstashWorkspaceRoot(project.workspaceRoot));
+  if (filter === "all") return null;
+  const shown = projects.filter(
+    (project) => !upstashFilterHidesRoot(filter, project.workspaceRoot),
+  );
+  return shown.length === projects.length ? null : shown;
 }
 
-export function HideUpstashButton(props: {
-  readonly hidden: boolean;
+export function UpstashFilterButtons(props: {
+  readonly filter: UpstashFilter;
   readonly project: SidebarProjectSnapshot | null;
-  readonly onToggle: () => void;
+  readonly onChange: (filter: UpstashFilter) => void;
 }) {
   const gt = useGT();
-  const { hidden, project, onToggle } = props;
+  const { filter, project, onChange } = props;
+  const hidden = filter === "hide";
+  const only = filter === "only";
+  const toggle = (next: UpstashFilter) => onChange(filter === next ? "all" : next);
   return (
-    <SidebarHeaderIconButton
-      label={gt("Hide Upstash threads")}
-      tooltip={hidden ? gt("Upstash threads hidden: click to show") : gt("Hide Upstash threads")}
-      aria-pressed={hidden}
-      onClick={onToggle}
-    >
-      <span className={cn("relative flex shrink-0", hidden && "opacity-45 grayscale")}>
-        {project ? (
-          <ProjectFavicon project={project} className="size-4" />
-        ) : (
+    <>
+      <SidebarHeaderIconButton
+        label={gt("Show only Upstash threads")}
+        tooltip={
+          only
+            ? gt("Only Upstash threads shown: click to show all")
+            : gt("Show only Upstash threads")
+        }
+        aria-pressed={only}
+        onClick={() => toggle("only")}
+      >
+        <span
+          className={cn(
+            "flex shrink-0 rounded-sm p-0.5",
+            only && "bg-primary text-primary-foreground",
+          )}
+        >
           <BriefcaseBusinessIcon className="size-4" />
-        )}
-        {hidden ? (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute left-1/2 top-1/2 h-[1.5px] w-[130%] -translate-1/2 -rotate-45 rounded-full bg-current"
-          />
-        ) : null}
-      </span>
-    </SidebarHeaderIconButton>
+        </span>
+      </SidebarHeaderIconButton>
+      <SidebarHeaderIconButton
+        label={gt("Hide Upstash threads")}
+        tooltip={hidden ? gt("Upstash threads hidden: click to show") : gt("Hide Upstash threads")}
+        aria-pressed={hidden}
+        onClick={() => toggle("hide")}
+      >
+        <span className={cn("relative flex shrink-0", hidden && "opacity-45 grayscale")}>
+          {project ? (
+            <ProjectFavicon project={project} className="size-4" />
+          ) : (
+            <EyeOffIcon className="size-4" />
+          )}
+          {hidden ? (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute left-1/2 top-1/2 h-[1.5px] w-[130%] -translate-1/2 -rotate-45 rounded-full bg-current"
+            />
+          ) : null}
+        </span>
+      </SidebarHeaderIconButton>
+    </>
   );
 }

@@ -4,7 +4,8 @@ import {
   isUpstashProjectGroup,
   isUpstashWorkspaceRoot,
   pickUpstashIconGroup,
-  projectsShownWhileHidingUpstash,
+  projectsShownByUpstashFilter,
+  upstashFilterShowsGroup,
 } from "./forkHideUpstash";
 
 const project = (id: string, workspaceRoot: string) => ({
@@ -29,23 +30,29 @@ describe("forkHideUpstash", () => {
     expect(isUpstashWorkspaceRoot("/home/yusuf/proj")).toBe(false);
   });
 
-  it("shows every other project only while hidden and an Upstash project exists", () => {
+  it("scopes to the projects the filter shows, or nothing when it shows them all", () => {
     const projects = [
       project("work", "/proj/upstash"),
       project("os", "/proj/upstash/os"),
       project("home", "/proj"),
     ];
-    expect(projectsShownWhileHidingUpstash(true, projects)).toEqual([projects[2]]);
-    expect(projectsShownWhileHidingUpstash(false, projects)).toBeNull();
-    expect(projectsShownWhileHidingUpstash(true, [project("home", "/proj")])).toBeNull();
+    expect(projectsShownByUpstashFilter("hide", projects)).toEqual([projects[2]]);
+    expect(projectsShownByUpstashFilter("only", projects)).toEqual([projects[0], projects[1]]);
+    expect(projectsShownByUpstashFilter("all", projects)).toBeNull();
+    expect(projectsShownByUpstashFilter("hide", [project("home", "/proj")])).toBeNull();
+    expect(projectsShownByUpstashFilter("only", [project("os", "/proj/upstash/os")])).toBeNull();
   });
 
-  it("keeps a folder that also holds a personal copy, and icons the upstash root", () => {
+  it("keeps a folder holding both kinds under either filter, and icons the upstash root", () => {
     const mixed = group("/proj/repo", "/proj/upstash/repo", "/proj/repo");
     const os = group("/proj/upstash/os");
     const root = group("/proj/upstash");
     expect(isUpstashProjectGroup(mixed)).toBe(false);
     expect(isUpstashProjectGroup(os)).toBe(true);
+    expect(upstashFilterShowsGroup("hide", mixed)).toBe(true);
+    expect(upstashFilterShowsGroup("only", mixed)).toBe(true);
+    expect(upstashFilterShowsGroup("hide", os)).toBe(false);
+    expect(upstashFilterShowsGroup("only", group("/proj"))).toBe(false);
     expect(pickUpstashIconGroup([mixed, os, root])).toBe(root);
     expect(pickUpstashIconGroup([mixed, os])).toBe(os);
     expect(pickUpstashIconGroup([mixed])).toBeNull();
