@@ -8,6 +8,18 @@ const PAGE_SCROLL_HOLD_DELAY_MS = PAGE_SCROLL_ANIMATION_MS;
 
 export type PageScrollKey = "PageUp" | "PageDown";
 
+/**
+ * Fork: a gentler scroll than a page, like a mouse wheel. A tap moves `distancePx`
+ * (quick taps add up); a hold glides from `holdPxPerMs` up to `holdMaxPxPerMs`
+ * over `holdAccelerationMs`.
+ */
+export type PageScrollStep = {
+  readonly distancePx: number;
+  readonly holdPxPerMs: number;
+  readonly holdMaxPxPerMs: number;
+  readonly holdAccelerationMs: number;
+};
+
 type PageScrollMetrics = {
   clientHeight: number;
   scrollHeight: number;
@@ -166,6 +178,9 @@ export function createPageScrollController({
     holdStartTime: 0,
     lastFrameTime: 0,
     holdActive: false,
+    step: null as PageScrollStep | null,
+    discreteTargetTop: 0,
+    holdTop: 0,
   };
 
   const readPageScrollDistance = (container: PageScrollContainer) =>
@@ -203,6 +218,7 @@ export function createPageScrollController({
     }
 
     state.activeKey = null;
+    state.step = null;
     state.holdStartTime = 0;
     state.lastFrameTime = 0;
     state.holdActive = false;
@@ -218,10 +234,13 @@ export function createPageScrollController({
 
     const startScrollTop = container.scrollTop;
     const startTime = env.now();
+    state.discreteTargetTop = startScrollTop + deltaY;
+    // Wheel-sized taps start at full speed, so quick taps flow into each other.
+    const ease = state.step ? (progress: number) => 1 - (1 - progress) ** 3 : easeInOut;
 
     const step = (now: number) => {
       const progress = Math.min(1, (now - startTime) / PAGE_SCROLL_ANIMATION_MS);
-      container.scrollTop = startScrollTop + deltaY * easeInOut(progress);
+      container.scrollTop = startScrollTop + deltaY * ease(progress);
 
       if (progress < 1) {
         state.discreteAnimationFrame = env.requestAnimationFrame(step);
@@ -239,6 +258,7 @@ export function createPageScrollController({
     state.holdActive = true;
     state.holdStartTime = env.now();
     state.lastFrameTime = state.holdStartTime;
+    state.holdTop = container.scrollTop;
 
     const step = (now: number) => {
       if (state.activeKey !== key) {
@@ -249,14 +269,30 @@ export function createPageScrollController({
       const deltaMs = now - state.lastFrameTime;
       state.lastFrameTime = now;
 
-      const velocityPxPerMs = getPageScrollVelocityPxPerMs({
-        holdElapsedMs: now - state.holdStartTime,
-        pageScrollDistancePx: readPageScrollDistance(container),
-      });
+      const fine = state.step;
+      const velocityPxPerMs = fine
+        ? fine.holdPxPerMs +
+          (fine.holdMaxPxPerMs - fine.holdPxPerMs) *
+            Math.min(1, (now - state.holdStartTime) / fine.holdAccelerationMs)
+        : getPageScrollVelocityPxPerMs({
+            holdElapsedMs: now - state.holdStartTime,
+            pageScrollDistancePx: readPageScrollDistance(container),
+          });
       const previousScrollTop = container.scrollTop;
-      container.scrollTop = previousScrollTop + velocityPxPerMs * deltaMs * getDirection(key);
+      const deltaPx = velocityPxPerMs * deltaMs * getDirection(key);
+      if (fine) {
+        // scrollTop snaps to whole pixels, which would swallow slow frames' fractions.
+        state.holdTop += deltaPx;
+        container.scrollTop = state.holdTop;
+      } else {
+        container.scrollTop = previousScrollTop + deltaPx;
+      }
 
-      if (deltaMs > 0 && container.scrollTop === previousScrollTop) {
+      if (
+        fine
+          ? !canScrollInDirection(container, key)
+          : deltaMs > 0 && container.scrollTop === previousScrollTop
+      ) {
         stop({ cancelDiscreteAnimation: true });
         return;
       }
@@ -268,7 +304,7 @@ export function createPageScrollController({
   };
 
   return {
-    handleKeyDown(key: PageScrollKey) {
+    handleKeyDown(key: PageScrollKey, step?: PageScrollStep) {
       const container = getContainer();
       if (!container) {
         return;
@@ -282,11 +318,21 @@ export function createPageScrollController({
         return;
       }
 
+      // A quick second tap the same way continues from where the first was going.
+      const unfinished =
+        step && state.discreteAnimationFrame !== 0
+          ? state.discreteTargetTop - container.scrollTop
+          : 0;
+      const carry = Math.sign(unfinished) === getDirection(key) ? unfinished : 0;
       stop({ cancelDiscreteAnimation: true });
       state.activeKey = key;
+      state.step = step ?? null;
       onScrollStart?.(key);
 
-      scrollBy(container, readPageScrollDistance(container) * getDirection(key));
+      scrollBy(
+        container,
+        (step?.distancePx ?? readPageScrollDistance(container)) * getDirection(key) + carry,
+      );
 
       state.holdDelayTimeout = env.setTimeout(() => {
         state.holdDelayTimeout = 0;

@@ -1,7 +1,7 @@
-import type { PageScrollKey } from "./pageScrollController";
+import type { PageScrollKey, PageScrollStep } from "./pageScrollController";
 
 interface PageScrollControls {
-  readonly keyDown: (key: PageScrollKey) => void;
+  readonly keyDown: (key: PageScrollKey, step: PageScrollStep) => void;
   readonly release: () => void;
 }
 
@@ -11,14 +11,24 @@ let active: {
   code: string;
 } | null = null;
 
+/**
+ * Like a mouse wheel rather than PageUp: a tap moves about two lines of text, a hold
+ * glides at 0.6 px/ms (600 px/s), speeding up to 1.8 px/ms over 1.5 s.
+ */
+export const SHORTCUT_SCROLL_STEP: PageScrollStep = {
+  distancePx: 80,
+  holdPxPerMs: 0.6,
+  holdMaxPxPerMs: 1.8,
+  holdAccelerationMs: 1500,
+};
+
 // macOS can omit a letter's keyup while Command is held, so any modifier keyup ends a hold.
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Meta", "Alt"]);
 
 /**
- * Fork: a keybinding (chat.scrollUp, chat.scrollDown) drives the timeline's PageUp and
- * PageDown scroll, holding while the chord is held. The chord's keyup carries a letter, not
- * PageUp, so the held key's or a modifier's keyup, or window blur, ends the hold. A hold
- * that moves to another chat (remounted while held) releases the old one first.
+ * Fork: chat.scrollUp/Down drive the timeline scroll in wheel-sized steps while held. The
+ * chord's keyup carries a letter, not PageUp, so its keyup, a modifier's, or blur ends the
+ * hold; a hold that moves to another (remounted) chat releases the old one first.
  */
 export function pageScrollFromShortcut(
   event: KeyboardEvent,
@@ -28,7 +38,7 @@ export function pageScrollFromShortcut(
   if (event.isComposing) return false;
   // Callers pass a fresh object per key; a chat's stable release callback identifies it.
   if (active !== null && active.controls.release !== controls.release) active.release();
-  controls.keyDown(key);
+  controls.keyDown(key, SHORTCUT_SCROLL_STEP);
   if (active !== null) {
     active.code = event.code;
     return true;

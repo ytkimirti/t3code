@@ -61,24 +61,29 @@ describe("forkProjectFilter", () => {
     expect(pickAreaIconGroup([group("/proj/cascode/cascode")], "cascode")).not.toBeNull();
   });
 
-  it("maps Mod+Alt+U, C, O to the areas, per platform", () => {
+  it("maps Ctrl+Shift (macOS) or Ctrl+Alt (elsewhere) + 1, 2, 3, 0 to the areas", () => {
     const key = (over: Partial<KeyboardEvent>, altGraph = false) => ({
-      code: "KeyU",
-      altKey: true,
-      shiftKey: false,
+      code: "Digit1",
+      altKey: false,
+      shiftKey: true,
       metaKey: false,
-      ctrlKey: false,
+      ctrlKey: true,
       repeat: false,
       getModifierState: (modifier: string) => modifier === "AltGraph" && altGraph,
       ...over,
     });
-    expect(projectFilterFromShortcut(key({ metaKey: true }), true)).toBe("upstash");
-    expect(projectFilterFromShortcut(key({ metaKey: true, code: "KeyC" }), true)).toBe("cascode");
-    expect(projectFilterFromShortcut(key({ ctrlKey: true, code: "KeyO" }), false)).toBe("other");
-    expect(projectFilterFromShortcut(key({ metaKey: true, code: "KeyX" }), true)).toBeNull();
-    expect(projectFilterFromShortcut(key({ metaKey: true, shiftKey: true }), true)).toBeNull();
-    expect(projectFilterFromShortcut(key({ ctrlKey: true }), true)).toBeNull();
-    expect(projectFilterFromShortcut(key({ metaKey: true, repeat: true }), true)).toBeNull();
-    expect(projectFilterFromShortcut(key({ ctrlKey: true }, true), false)).toBeNull();
+    const other = { shiftKey: false, altKey: true };
+    expect(projectFilterFromShortcut(key({}), true)).toBe("upstash");
+    expect(projectFilterFromShortcut(key({ code: "Digit2" }), true)).toBe("cascode");
+    expect(projectFilterFromShortcut(key({ code: "Digit3" }), true)).toBe("other");
+    expect(projectFilterFromShortcut(key({ code: "Digit0" }), true)).toBe("all");
+    expect(projectFilterFromShortcut(key({ ...other, code: "Digit2" }), false)).toBe("cascode");
+    expect(projectFilterFromShortcut(key({}), false)).toBeNull();
+    expect(projectFilterFromShortcut(key(other), true)).toBeNull();
+    expect(projectFilterFromShortcut(key({ code: "Digit4" }), true)).toBeNull();
+    expect(projectFilterFromShortcut(key({ shiftKey: false }), true)).toBeNull();
+    expect(projectFilterFromShortcut(key({ metaKey: true }), true)).toBeNull();
+    expect(projectFilterFromShortcut(key({ repeat: true }), true)).toBeNull();
+    expect(projectFilterFromShortcut(key(other, true), false)).toBeNull();
   });
 });

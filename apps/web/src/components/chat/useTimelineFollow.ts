@@ -17,7 +17,11 @@ import {
   observeTimelineRun,
   type TimelineRunObservation,
 } from "./timelineScrollAnchoring";
-import { createPageScrollController, type PageScrollKey } from "./pageScrollController";
+import {
+  createPageScrollController,
+  type PageScrollKey,
+  type PageScrollStep,
+} from "./pageScrollController";
 import {
   FOLLOWING,
   initialTimelineFollow,
@@ -290,8 +294,8 @@ export function useTimelineFollow(input: TimelineFollowInput) {
       viewportRef.current?.navigate({ releasesFollow: true });
     }
   });
-  const onComposerPageScrollKeyDown = (key: PageScrollKey) => {
-    pageScrollControllerRef.current?.handleKeyDown(key);
+  const onComposerPageScrollKeyDown = (key: PageScrollKey, step?: PageScrollStep) => {
+    pageScrollControllerRef.current?.handleKeyDown(key, step);
   };
   const onComposerPageScrollKeyDownStable = useStableCallback(onComposerPageScrollKeyDown);
   const onComposerPageScrollKeyUp = (key: string) => {

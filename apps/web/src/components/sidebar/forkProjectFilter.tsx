@@ -2,8 +2,8 @@ import { Schema } from "effect";
 import { useGT } from "gt-react";
 import { HouseIcon, LayersIcon } from "lucide-react";
 import { useEffect, useEffectEvent, type ReactNode } from "react";
-import { isMacPlatform } from "@t3tools/shared/keybindings";
 
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { formatShortcutLabel } from "../../keybindings";
 import { cn } from "~/lib/utils";
@@ -95,34 +95,39 @@ export function projectsShownByFilter<T extends ScopableProject>(
   return shown.length === projects.length ? null : shown;
 }
 
-const SHORTCUT_CODES: Record<string, Exclude<ProjectFilter, "all">> = {
-  KeyU: "upstash",
-  KeyC: "cascode",
-  KeyO: "other",
+const SHORTCUT_CODES: Record<string, ProjectFilter> = {
+  Digit1: "upstash",
+  Digit2: "cascode",
+  Digit3: "other",
+  Digit0: "all",
 };
 
-/** Mod+Alt+U, C, O pick Upstash, Cascode, Others. */
+/**
+ * 1, 2, 3 pick Upstash, Cascode, Others and 0 shows every project, with Ctrl+Shift on
+ * macOS (beside the Ctrl+Shift thread keys) and Ctrl+Alt elsewhere, where Ctrl+Shift+digit
+ * picks the usage page's period.
+ */
 export function projectFilterFromShortcut(
   event: Pick<
     KeyboardEvent,
     "code" | "altKey" | "shiftKey" | "metaKey" | "ctrlKey" | "repeat" | "getModifierState"
   >,
   mac: boolean,
-): Exclude<ProjectFilter, "all"> | null {
-  const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  if (!event.altKey || !mod || event.shiftKey || event.repeat) return null;
-  // Windows reports AltGr as Ctrl+Alt, and AltGr+letter types a character on some layouts.
+): ProjectFilter | null {
+  const second = mac ? event.shiftKey && !event.altKey : event.altKey && !event.shiftKey;
+  if (!event.ctrlKey || !second || event.metaKey || event.repeat) return null;
+  // Windows reports AltGr as Ctrl+Alt.
   if (event.getModifierState("AltGraph")) return null;
   return SHORTCUT_CODES[event.code] ?? null;
 }
 
-const shortcutLabel = (key: string) =>
+const shortcutLabel = (key: string, mac: boolean) =>
   formatShortcutLabel({
     key,
-    modKey: true,
-    altKey: true,
-    shiftKey: false,
-    ctrlKey: false,
+    modKey: false,
+    altKey: !mac,
+    shiftKey: mac,
+    ctrlKey: true,
     metaKey: false,
   });
 
@@ -134,14 +139,15 @@ export function ProjectFilterMenu(props: {
 }) {
   const gt = useGT();
   const { filter, upstashProject, cascodeProject, onChange } = props;
+  // The current area's key again shows every project.
   const onShortcut = useEffectEvent((next: ProjectFilter) =>
     onChange(filter === next ? "all" : next),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keyboard shortcut listener
   useEffect(() => {
-    const mac = isMacPlatform(navigator.platform);
+    const macKeys = isMacPlatform(navigator.platform);
     const onKeyDown = (event: KeyboardEvent) => {
-      const next = projectFilterFromShortcut(event, mac);
+      const next = projectFilterFromShortcut(event, macKeys);
       if (next === null) return;
       event.preventDefault();
       event.stopPropagation();
@@ -152,6 +158,7 @@ export function ProjectFilterMenu(props: {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, []);
 
+  const mac = isMacPlatform(navigator.platform);
   const areaIcon = (project: SidebarProjectSnapshot | null, fallback: string) =>
     project ? (
       <ProjectFavicon project={project} className="size-4" />
@@ -170,25 +177,25 @@ export function ProjectFilterMenu(props: {
       value: "all",
       label: gt("All projects"),
       icon: <LayersIcon className="size-4" />,
-      shortcut: null,
+      shortcut: shortcutLabel("0", mac),
     },
     {
       value: "upstash",
       label: gt("Upstash"),
       icon: areaIcon(upstashProject, "U"),
-      shortcut: shortcutLabel("u"),
+      shortcut: shortcutLabel("1", mac),
     },
     {
       value: "cascode",
       label: gt("Cascode"),
       icon: areaIcon(cascodeProject, "C"),
-      shortcut: shortcutLabel("c"),
+      shortcut: shortcutLabel("2", mac),
     },
     {
       value: "other",
       label: gt("Everything else"),
       icon: <HouseIcon className="size-4" />,
-      shortcut: shortcutLabel("o"),
+      shortcut: shortcutLabel("3", mac),
     },
   ];
   const current = options.find((option) => option.value === filter) ?? options[0]!;
