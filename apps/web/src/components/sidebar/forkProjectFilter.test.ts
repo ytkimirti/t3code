@@ -61,7 +61,7 @@ describe("forkProjectFilter", () => {
     expect(pickAreaIconGroup([group("/proj/cascode/cascode")], "cascode")).not.toBeNull();
   });
 
-  it("maps Ctrl+Shift (macOS) or Ctrl+Alt (elsewhere) + 1, 2, 3, 0 to the areas", () => {
+  it("maps Ctrl+Shift (macOS) or Alt+Shift (elsewhere) + 1, 2, 3, 0 to the areas", () => {
     const key = (over: Partial<KeyboardEvent>, altGraph = false) => ({
       code: "Digit1",
       altKey: false,
@@ -72,7 +72,7 @@ describe("forkProjectFilter", () => {
       getModifierState: (modifier: string) => modifier === "AltGraph" && altGraph,
       ...over,
     });
-    const other = { shiftKey: false, altKey: true };
+    const other = { ctrlKey: false, altKey: true };
     expect(projectFilterFromShortcut(key({}), true)).toBe("upstash");
     expect(projectFilterFromShortcut(key({ code: "Digit2" }), true)).toBe("cascode");
     expect(projectFilterFromShortcut(key({ code: "Digit3" }), true)).toBe("other");

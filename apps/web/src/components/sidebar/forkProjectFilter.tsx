@@ -2,8 +2,8 @@ import { Schema } from "effect";
 import { useGT } from "gt-react";
 import { HouseIcon, LayersIcon } from "lucide-react";
 import { useEffect, useEffectEvent, type ReactNode } from "react";
-
 import { isMacPlatform } from "@t3tools/shared/keybindings";
+
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { formatShortcutLabel } from "../../keybindings";
 import { cn } from "~/lib/utils";
@@ -103,9 +103,9 @@ const SHORTCUT_CODES: Record<string, ProjectFilter> = {
 };
 
 /**
- * 1, 2, 3 pick Upstash, Cascode, Others and 0 shows every project, with Ctrl+Shift on
- * macOS (beside the Ctrl+Shift thread keys) and Ctrl+Alt elsewhere, where Ctrl+Shift+digit
- * picks the usage page's period.
+ * 1, 2, 3 pick Upstash, Cascode, Others and 0 shows every project: Ctrl+Shift on macOS,
+ * beside the Ctrl+Shift thread keys. Elsewhere Ctrl+Shift+digit picks the usage period and
+ * Ctrl+Alt is AltGr on Windows, so Alt+Shift.
  */
 export function projectFilterFromShortcut(
   event: Pick<
@@ -114,8 +114,8 @@ export function projectFilterFromShortcut(
   >,
   mac: boolean,
 ): ProjectFilter | null {
-  const second = mac ? event.shiftKey && !event.altKey : event.altKey && !event.shiftKey;
-  if (!event.ctrlKey || !second || event.metaKey || event.repeat) return null;
+  const chord = mac ? event.ctrlKey && !event.altKey : event.altKey && !event.ctrlKey;
+  if (!chord || !event.shiftKey || event.metaKey || event.repeat) return null;
   // Windows reports AltGr as Ctrl+Alt.
   if (event.getModifierState("AltGraph")) return null;
   return SHORTCUT_CODES[event.code] ?? null;
@@ -126,8 +126,8 @@ const shortcutLabel = (key: string, mac: boolean) =>
     key,
     modKey: false,
     altKey: !mac,
-    shiftKey: mac,
-    ctrlKey: true,
+    shiftKey: true,
+    ctrlKey: mac,
     metaKey: false,
   });
 

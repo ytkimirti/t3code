@@ -101,6 +101,18 @@ describe("wheel-sized shortcut scroll", () => {
     expect(container.scrollTop - before).toBeGreaterThan(50);
   });
 
+  it("keeps a wheel or list scroll made during a glide", () => {
+    const { container, controller, advance } = setup();
+    controller.handleKeyDown("PageDown", step);
+    advance(300);
+    container.scrollTop -= 500;
+    const flicked = container.scrollTop;
+    advance(32);
+    controller.handleKeyUp("PageDown");
+    expect(container.scrollTop).toBeGreaterThan(flicked);
+    expect(container.scrollTop).toBeLessThan(flicked + 50);
+  });
+
   it("keeps a page per press without a step", () => {
     const { container, controller, advance } = setup();
     controller.handleKeyDown("PageDown");

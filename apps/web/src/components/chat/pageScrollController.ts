@@ -5,6 +5,8 @@ const PAGE_SCROLL_MAX_MULTIPLIER = 2;
 const PAGE_SCROLL_ALIGNMENT_OFFSET_PX = 36;
 const PAGE_SCROLL_BOUNDARY_EPSILON_PX = 1;
 const PAGE_SCROLL_HOLD_DELAY_MS = PAGE_SCROLL_ANIMATION_MS;
+// A wheel-sized tap is nearly done by then: gliding on keeps it from stalling first.
+const FINE_HOLD_DELAY_MS = 100;
 
 export type PageScrollKey = "PageUp" | "PageDown";
 
@@ -281,7 +283,11 @@ export function createPageScrollController({
       const previousScrollTop = container.scrollTop;
       const deltaPx = velocityPxPerMs * deltaMs * getDirection(key);
       if (fine) {
-        // scrollTop snaps to whole pixels, which would swallow slow frames' fractions.
+        // scrollTop snaps to whole pixels, which would swallow slow frames' fractions; a
+        // wheel or the list's own anchoring moving it in between wins.
+        if (Math.abs(previousScrollTop - Math.round(state.holdTop)) > 1) {
+          state.holdTop = previousScrollTop;
+        }
         state.holdTop += deltaPx;
         container.scrollTop = state.holdTop;
       } else {
@@ -334,14 +340,17 @@ export function createPageScrollController({
         (step?.distancePx ?? readPageScrollDistance(container)) * getDirection(key) + carry,
       );
 
-      state.holdDelayTimeout = env.setTimeout(() => {
-        state.holdDelayTimeout = 0;
-        if (state.activeKey !== key) {
-          return;
-        }
+      state.holdDelayTimeout = env.setTimeout(
+        () => {
+          state.holdDelayTimeout = 0;
+          if (state.activeKey !== key) {
+            return;
+          }
 
-        startHoldScroll(key, container);
-      }, PAGE_SCROLL_HOLD_DELAY_MS);
+          startHoldScroll(key, container);
+        },
+        step ? FINE_HOLD_DELAY_MS : PAGE_SCROLL_HOLD_DELAY_MS,
+      );
     },
     handleKeyUp(key: string) {
       if (state.activeKey !== key) {
