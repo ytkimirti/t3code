@@ -3032,7 +3032,10 @@ export default function ChatView(props: ChatViewProps) {
   ]);
 
   usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
-  useForkEscapeFocusesComposer(!embedded && activeThreadId !== null, focusComposerStable);
+  useForkEscapeFocusesComposer(
+    !embedded && activeThreadId !== null && !backgroundThread && !isThreadFindActive,
+    focusComposerStable,
+  );
   // A delegated task is a remote thread's subagent.
   const isSubagentThread =
     activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null;

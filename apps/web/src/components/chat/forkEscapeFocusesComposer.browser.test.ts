@@ -30,4 +30,14 @@ describe("shouldEscapeFocusComposer", () => {
     ).toBe(false);
     expect(escapeOn("<button data-target>Hide</button>", true)).toBe(false);
   });
+
+  it("keeps a timeline text selection", () => {
+    const text = document.createElement("p");
+    text.textContent = "selected reply";
+    document.body.append(text);
+    document.getSelection()?.selectAllChildren(text);
+    expect(escapeOn("<button data-target>Cite</button>")).toBe(false);
+    document.getSelection()?.removeAllRanges();
+    text.remove();
+  });
 });
