@@ -234,15 +234,24 @@ export function createPageScrollController({
       return;
     }
 
-    const startScrollTop = container.scrollTop;
+    let startScrollTop = container.scrollTop;
+    let written = startScrollTop;
     const startTime = env.now();
     state.discreteTargetTop = startScrollTop + deltaY;
+    const fine = state.step !== null;
     // Wheel-sized taps start at full speed, so quick taps flow into each other.
-    const ease = state.step ? (progress: number) => 1 - (1 - progress) ** 3 : easeInOut;
+    const ease = fine ? (progress: number) => 1 - (1 - progress) ** 3 : easeInOut;
 
     const step = (now: number) => {
       const progress = Math.min(1, (now - startTime) / PAGE_SCROLL_ANIMATION_MS);
+      // A wheel or the list's anchoring moving the view mid-tap: the tap goes on from there.
+      const moved = container.scrollTop - written;
+      if (fine && Math.abs(moved) > 1) {
+        startScrollTop += moved;
+        state.discreteTargetTop += moved;
+      }
       container.scrollTop = startScrollTop + deltaY * ease(progress);
+      written = container.scrollTop;
 
       if (progress < 1) {
         state.discreteAnimationFrame = env.requestAnimationFrame(step);

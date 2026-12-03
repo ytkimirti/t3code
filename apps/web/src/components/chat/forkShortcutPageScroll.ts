@@ -11,10 +11,7 @@ let active: {
   code: string;
 } | null = null;
 
-/**
- * Like a mouse wheel rather than PageUp: a tap moves a few lines of text, a hold
- * glides at 0.6 px/ms (600 px/s), speeding up to 1.8 px/ms over 1.5 s.
- */
+/** Like a mouse wheel rather than PageUp: a tap moves a few lines, a hold glides at reading speed. */
 export const SHORTCUT_SCROLL_STEP: PageScrollStep = {
   distancePx: 80,
   holdPxPerMs: 0.6,

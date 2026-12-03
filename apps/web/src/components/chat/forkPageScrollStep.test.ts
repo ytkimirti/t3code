@@ -86,7 +86,7 @@ describe("wheel-sized shortcut scroll", () => {
     advance(1150);
     controller.handleKeyUp("PageDown");
     const moved = container.scrollTop - 50_000;
-    // One step, then about a second at 0.6 to 1.4 px/ms: far less than the old page-a-blink.
+    // One step, then about a second at 0.6 to 1.4 px/ms.
     expect(moved).toBeGreaterThan(600);
     expect(moved).toBeLessThan(1400);
   });
@@ -99,6 +99,16 @@ describe("wheel-sized shortcut scroll", () => {
     advance(100, 0.5);
     controller.handleKeyUp("PageDown");
     expect(container.scrollTop - before).toBeGreaterThan(50);
+  });
+
+  it("keeps a wheel scroll made during a tap", () => {
+    const { container, controller, advance } = setup();
+    controller.handleKeyDown("PageDown", step);
+    advance(32);
+    controller.handleKeyUp("PageDown");
+    container.scrollTop -= 500;
+    advance(300);
+    expect(container.scrollTop).toBe(50_000 + step.distancePx - 500);
   });
 
   it("keeps a wheel or list scroll made during a glide", () => {

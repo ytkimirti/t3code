@@ -143,11 +143,11 @@ export function ProjectFilterMenu(props: {
   const onShortcut = useEffectEvent((next: ProjectFilter) =>
     onChange(filter === next ? "all" : next),
   );
+  const mac = isMacPlatform(navigator.platform);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keyboard shortcut listener
   useEffect(() => {
-    const macKeys = isMacPlatform(navigator.platform);
     const onKeyDown = (event: KeyboardEvent) => {
-      const next = projectFilterFromShortcut(event, macKeys);
+      const next = projectFilterFromShortcut(event, mac);
       if (next === null) return;
       event.preventDefault();
       event.stopPropagation();
@@ -156,9 +156,8 @@ export function ProjectFilterMenu(props: {
     // Capture phase: the terminal stops propagation of keys it encodes as shell input.
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, []);
+  }, [mac]);
 
-  const mac = isMacPlatform(navigator.platform);
   const areaIcon = (project: SidebarProjectSnapshot | null, fallback: string) =>
     project ? (
       <ProjectFavicon project={project} className="size-4" />
