@@ -211,7 +211,8 @@ export function ProjectFilterMenu(props: {
           {current.icon}
         </span>
       </MenuTrigger>
-      <MenuPopup side="bottom" align="end">
+      {/* Focus never returns to the trigger: there, arrow keys reopen the menu instead of leaving it. */}
+      <MenuPopup side="bottom" align="end" finalFocus={false}>
         <MenuRadioGroup value={filter} onValueChange={(next) => onChange(next as ProjectFilter)}>
           {options.map((option) => (
             <MenuRadioItem key={option.value} value={option.value} closeOnClick>
