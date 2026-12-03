@@ -111,6 +111,19 @@ describe("wheel-sized shortcut scroll", () => {
     expect(container.scrollTop).toBe(50_000 + step.distancePx - 500);
   });
 
+  it("keeps a wheel scroll made between two quick taps", () => {
+    const { container, controller, advance } = setup();
+    controller.handleKeyDown("PageDown", step);
+    advance(32);
+    controller.handleKeyUp("PageDown");
+    container.scrollTop -= 500;
+    controller.handleKeyDown("PageDown", step);
+    advance(32);
+    controller.handleKeyUp("PageDown");
+    advance(300);
+    expect(container.scrollTop).toBe(50_000 + 2 * step.distancePx - 500);
+  });
+
   it("keeps a wheel or list scroll made during a glide", () => {
     const { container, controller, advance } = setup();
     controller.handleKeyDown("PageDown", step);

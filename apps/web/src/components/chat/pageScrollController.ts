@@ -182,6 +182,7 @@ export function createPageScrollController({
     holdActive: false,
     step: null as PageScrollStep | null,
     discreteTargetTop: 0,
+    discreteWrittenTop: 0,
     holdTop: 0,
   };
 
@@ -235,7 +236,7 @@ export function createPageScrollController({
     }
 
     let startScrollTop = container.scrollTop;
-    let written = startScrollTop;
+    state.discreteWrittenTop = startScrollTop;
     const startTime = env.now();
     state.discreteTargetTop = startScrollTop + deltaY;
     const fine = state.step !== null;
@@ -245,13 +246,13 @@ export function createPageScrollController({
     const step = (now: number) => {
       const progress = Math.min(1, (now - startTime) / PAGE_SCROLL_ANIMATION_MS);
       // A wheel or the list's anchoring moving the view mid-tap: the tap goes on from there.
-      const moved = container.scrollTop - written;
+      const moved = container.scrollTop - state.discreteWrittenTop;
       if (fine && Math.abs(moved) > 1) {
         startScrollTop += moved;
         state.discreteTargetTop += moved;
       }
       container.scrollTop = startScrollTop + deltaY * ease(progress);
-      written = container.scrollTop;
+      state.discreteWrittenTop = container.scrollTop;
 
       if (progress < 1) {
         state.discreteAnimationFrame = env.requestAnimationFrame(step);
@@ -336,7 +337,7 @@ export function createPageScrollController({
       // A quick second tap the same way continues from where the first was going.
       const unfinished =
         step && state.discreteAnimationFrame !== 0
-          ? state.discreteTargetTop - container.scrollTop
+          ? state.discreteTargetTop - state.discreteWrittenTop
           : 0;
       const carry = Math.sign(unfinished) === getDirection(key) ? unfinished : 0;
       stop({ cancelDiscreteAnimation: true });
