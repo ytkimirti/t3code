@@ -1,14 +1,18 @@
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
 import {
+  FORK_WEB_APP_PATH,
   forkWebAppOrigin,
+  isForkWebAppToggle,
   readForwardedKey,
   setForkWebAppBadge,
   useForkWebAppSlot,
   useForkWebAppConfig,
 } from "../../forkWebApp";
 import { observeResize } from "~/lib/observeResize";
+import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
 
 /** `slot`: the element measured, so a box left from an earlier visit is never shown. */
 type Rect = { slot: HTMLElement; left: number; top: number; width: number; height: number };
@@ -67,6 +71,23 @@ export function ForkWebAppFrame() {
     frame.addEventListener("load", post);
     return () => frame.removeEventListener("load", post);
   }, [origin, shown, src]);
+
+  const navigate = useNavigate();
+  const navigateToMainApp = useNavigateToMainApp();
+  const onPage = useLocation({ select: (location) => location.pathname === FORK_WEB_APP_PATH });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener for the page's toggle shortcut
+  useEffect(() => {
+    if (!origin) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !isForkWebAppToggle(event, navigator.platform)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (onPage) void navigateToMainApp();
+      else void navigate({ to: FORK_WEB_APP_PATH });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [navigate, navigateToMainApp, onPage, origin]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window message listener for the framed page's unread count and shortcuts
   useEffect(() => {

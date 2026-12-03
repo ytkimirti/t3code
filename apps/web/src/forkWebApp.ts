@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { isMacPlatform } from "@t3tools/shared/keybindingMatching";
 import { useSyncExternalStore } from "react";
 
 import { useLocalStorage } from "./hooks/useLocalStorage";
@@ -76,4 +77,22 @@ export function readForwardedKey(data: Record<string, unknown>): KeyboardEventIn
     altKey: altKey === true,
     shiftKey: shiftKey === true,
   };
+}
+
+/** Opens the web app page, or leaves it: Cmd+Shift+Y (Ctrl+Shift+Y off macOS); also forwarded from the page. */
+export function isForkWebAppToggle(
+  event: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">,
+  platform: string,
+): boolean {
+  const mac = isMacPlatform(platform);
+  return (
+    event.code === "KeyY" &&
+    event.shiftKey &&
+    !event.altKey &&
+    (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+  );
+}
+
+export function forkWebAppToggleLabel(platform: string): string {
+  return isMacPlatform(platform) ? "⌘⇧Y" : "Ctrl+Shift+Y";
 }

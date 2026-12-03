@@ -5,6 +5,7 @@ import { useGT } from "gt-react";
 import {
   FORK_WEB_APP_PATH,
   forkWebAppOrigin,
+  forkWebAppToggleLabel,
   useForkWebAppBadge,
   useForkWebAppConfig,
 } from "../../forkWebApp";
@@ -36,7 +37,7 @@ export function ForkWebAppSidebarItem() {
             <AppWindowIcon />
           </SidebarMenuButton>
         }
-        label={label}
+        label={`${label} (${forkWebAppToggleLabel(navigator.platform)})`}
       />
       {/* Beside the button, which clips its overflow. */}
       {badge > 0 ? (

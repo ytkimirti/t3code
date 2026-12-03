@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { forkWebAppOrigin, readForwardedKey } from "./forkWebApp";
+import { forkWebAppOrigin, isForkWebAppToggle, readForwardedKey } from "./forkWebApp";
 
 describe("forkWebAppOrigin", () => {
   it("frames only https addresses", () => {
@@ -36,5 +36,33 @@ describe("readForwardedKey", () => {
     expect(readForwardedKey({ ...base, metaKey: false })).toBeNull();
     expect(readForwardedKey({ ...base, key: "" })).toBeNull();
     expect(readForwardedKey({ ...base, code: 1 })).toBeNull();
+  });
+});
+
+describe("isForkWebAppToggle", () => {
+  const press = (
+    mods: Partial<Record<"metaKey" | "ctrlKey" | "shiftKey" | "altKey", boolean>>,
+  ) => ({
+    code: "KeyY",
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: true,
+    altKey: false,
+    ...mods,
+  });
+
+  it("is Cmd+Shift+Y on macOS and Ctrl+Shift+Y elsewhere", () => {
+    expect(isForkWebAppToggle(press({ metaKey: true }), "MacIntel")).toBe(true);
+    expect(isForkWebAppToggle(press({ ctrlKey: true }), "MacIntel")).toBe(false);
+    expect(isForkWebAppToggle(press({ ctrlKey: true }), "Linux x86_64")).toBe(true);
+    expect(isForkWebAppToggle(press({ metaKey: true }), "Linux x86_64")).toBe(false);
+  });
+
+  it("needs Shift and no Alt or other key", () => {
+    expect(isForkWebAppToggle(press({ metaKey: true, shiftKey: false }), "MacIntel")).toBe(false);
+    expect(isForkWebAppToggle(press({ metaKey: true, altKey: true }), "MacIntel")).toBe(false);
+    expect(isForkWebAppToggle({ ...press({ metaKey: true }), code: "KeyU" }, "MacIntel")).toBe(
+      false,
+    );
   });
 });
