@@ -26,9 +26,17 @@ export function shouldEscapeFocusComposer(event: KeyboardEvent, consumed: boolea
   if (eventPathContainsSelector(event, TYPE_TO_FOCUS_EDITABLE_SELECTOR)) return false;
   if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)) return false;
   if (document.querySelector('[data-chat-column-maximized-away="true"]')) return false;
-  // Escape first dismisses a selection's toolbar; focusing the composer would drop the selection.
-  if (document.getSelection()?.isCollapsed === false) return false;
+  if (hasReadingSelection()) return false;
   return true;
+}
+
+// Focusing the composer would drop text selected outside a text field (for a copy or a cite).
+function hasReadingSelection(): boolean {
+  const selection = document.getSelection();
+  if (!selection || selection.isCollapsed) return false;
+  const anchor = selection.anchorNode;
+  const element = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
+  return element?.closest(TYPE_TO_FOCUS_EDITABLE_SELECTOR) == null;
 }
 
 export function useForkEscapeFocusesComposer(enabled: boolean, focusComposer: () => void) {

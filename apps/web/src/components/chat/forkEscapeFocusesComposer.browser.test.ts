@@ -40,4 +40,15 @@ describe("shouldEscapeFocusComposer", () => {
     document.getSelection()?.removeAllRanges();
     text.remove();
   });
+
+  it("ignores a selection left behind in a text field", () => {
+    const field = document.createElement("div");
+    field.contentEditable = "true";
+    field.textContent = "draft";
+    document.body.append(field);
+    document.getSelection()?.selectAllChildren(field);
+    expect(escapeOn("<button data-target>Hide</button>")).toBe(true);
+    document.getSelection()?.removeAllRanges();
+    field.remove();
+  });
 });
