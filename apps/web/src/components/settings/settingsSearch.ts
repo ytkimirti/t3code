@@ -376,6 +376,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     macOnly: true,
   },
   {
+    // Fork: the web app page (forkWebApp.ts).
+    id: "setting-fork-web-app",
+    title: msg("Web app page"),
+    to: "/settings/labs",
+    searchTerms: [msg("iframe embed sidebar page assistant dashboard url")],
+  },
+  {
     id: "diff-color-scheme",
     title: msg("Diff colors"),
     to: "/settings/diffs",

@@ -42,6 +42,7 @@ import { SidebarUpdateArchitectureWarning } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ForkWebAppSidebarItem } from "../forkWebApp/ForkWebAppSidebarItem";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -304,6 +305,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt("Usage")}
             onClick={handleUsageClick}
           />
+          <ForkWebAppSidebarItem />
         </>
       )}
       <SidebarThreadUndoNotice />

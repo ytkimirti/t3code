@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { forkWebAppOrigin, readForwardedKey } from "./forkWebApp";
+
+describe("forkWebAppOrigin", () => {
+  it("frames only https addresses", () => {
+    expect(forkWebAppOrigin(" https://example.com/app/ ")).toBe("https://example.com");
+    expect(forkWebAppOrigin("http://example.com/app/")).toBeNull();
+    expect(forkWebAppOrigin("javascript:alert(1)")).toBeNull();
+    expect(forkWebAppOrigin("")).toBeNull();
+  });
+});
+
+describe("readForwardedKey", () => {
+  const base = { key: "k", code: "KeyK", metaKey: true, ctrlKey: false };
+
+  it("replays a Cmd or Ctrl shortcut", () => {
+    expect(readForwardedKey({ ...base, shiftKey: true })).toEqual({
+      key: "k",
+      code: "KeyK",
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: true,
+    });
+    expect(readForwardedKey({ ...base, metaKey: false, ctrlKey: true })?.ctrlKey).toBe(true);
+  });
+
+  it("drops a bare modifier, which T3 would see pressed but never released", () => {
+    for (const key of ["Meta", "Control", "Shift", "Alt"]) {
+      expect(readForwardedKey({ ...base, key, code: `${key}Left` })).toBeNull();
+    }
+  });
+
+  it("drops keys without Cmd or Ctrl and malformed messages", () => {
+    expect(readForwardedKey({ ...base, metaKey: false })).toBeNull();
+    expect(readForwardedKey({ ...base, key: "" })).toBeNull();
+    expect(readForwardedKey({ ...base, code: 1 })).toBeNull();
+  });
+});
