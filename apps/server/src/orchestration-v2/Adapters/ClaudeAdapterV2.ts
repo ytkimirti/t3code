@@ -1,4 +1,5 @@
 import * as DocumentText from "../../provider/DocumentText.ts";
+import { forkSlackSendAnswer, forkSlackSendQuestion } from "./forkSlackSend.ts";
 import {
   compactDynamicToolOutput,
   mcpToolResultOutput,
@@ -13364,8 +13365,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
           }
 
-          if (toolName === "AskUserQuestion") {
-            const questions = claudeUserInputQuestions(nativeToolInput);
+          const forkSlackQuestion = forkSlackSendQuestion(
+            toolName,
+            toolInput,
+            callbackOptions.decisionReason,
+          );
+          if (toolName === "AskUserQuestion" || forkSlackQuestion !== undefined) {
+            const questions =
+              forkSlackQuestion === undefined
+                ? claudeUserInputQuestions(nativeToolInput)
+                : [forkSlackQuestion];
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
               nativeItemId: nativeRequestId,
@@ -13419,6 +13428,22 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ),
             );
             if (!(yield* Deferred.isDone(answers))) yield* cancelWithdrawnRequest(artifacts);
+            if (forkSlackQuestion !== undefined) {
+              const message = callbackOptions.signal.aborted
+                ? undefined
+                : forkSlackSendAnswer(resolvedAnswers);
+              return message === undefined
+                ? ({
+                    behavior: "deny",
+                    message: "The user cancelled this Slack message. Nothing was sent.",
+                    toolUseID: callbackOptions.toolUseID,
+                  } satisfies PermissionResult)
+                : ({
+                    behavior: "allow",
+                    updatedInput: { ...toolInput, text: message },
+                    toolUseID: callbackOptions.toolUseID,
+                  } satisfies PermissionResult);
+            }
             return callbackOptions.signal.aborted
               ? ({
                   behavior: "deny",

@@ -32,6 +32,7 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as SnoozeWakeScripts from "../../../orchestration-v2/SnoozeWakeScripts.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
+import { isForkSlackSendQuestionSet } from "../../../orchestration-v2/Adapters/forkSlackSend.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
 
@@ -90,6 +91,11 @@ const readQuestion = Effect.fn("mcp.readQuestion")(function* (input: {
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
       message: "The pending user-input request was not found.",
+    });
+  if (isForkSlackSendQuestionSet(item.questions))
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "This question approves a Slack message, so only the user can answer it in T3 Code.",
     });
   if (request.status !== "pending")
     return yield* new OrchestratorMcpFailure({
@@ -270,10 +276,25 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         if (input.action === "list") {
-          const { projection } = yield* readThread(input.threadId, ["runtimeRequests"]);
+          const { projection } = yield* readThread(input.threadId, [
+            "runtimeRequests",
+            "turnItems",
+          ]);
+          const userOnly = new Set(
+            projection.turnItems.flatMap((item) =>
+              item.type === "user_input_request" && isForkSlackSendQuestionSet(item.questions)
+                ? [item.requestId]
+                : [],
+            ),
+          );
           return {
             requestIds: projection.runtimeRequests
-              .filter((request) => request.kind === "user_input" && request.status === "pending")
+              .filter(
+                (request) =>
+                  request.kind === "user_input" &&
+                  request.status === "pending" &&
+                  !userOnly.has(request.id),
+              )
               .map((request) => request.id),
           };
         }

@@ -1,5 +1,6 @@
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
+import { forkSlackSendHasAttachments } from "./Adapters/forkSlackSend.ts";
 import {
   AuthProvidersManageScope,
   type ChatAttachment,
@@ -144,6 +145,11 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
     const claimedPaths: string[] = [];
     const prepared = yield* Effect.gen(function* () {
+      // Fork: file paths would be appended to the Slack message's text.
+      if (forkSlackSendHasAttachments(incomingByQuestionId))
+        return yield* new AttachmentClaims.AttachmentClaimError({
+          message: "A Slack message can't carry attachments here. Remove them and send again.",
+        });
       const attachmentsByQuestionId: import("@t3tools/contracts").UserInputAttachments = {};
       for (const [questionId, attachments] of Object.entries(incomingByQuestionId)) {
         const claimed = yield* AttachmentClaims.claimPendingAttachments({
