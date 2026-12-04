@@ -1573,6 +1573,28 @@ export const OrchestrationV2PlanStep = Schema.Struct({
 });
 export type OrchestrationV2PlanStep = typeof OrchestrationV2PlanStep.Type;
 
+// Fork: what the Slack approval card draws around the message the user edits: the
+// conversation it lands in, drawn like Slack, with the user's message as a live preview.
+const ForkSlackCardMessage = Schema.Struct({
+  author: Schema.String,
+  avatarUrl: Schema.optional(Schema.String),
+  text: Schema.String,
+  ts: Schema.String,
+});
+export const ForkSlackCard = Schema.Struct({
+  kind: Schema.Literals(["message", "reaction_add", "reaction_remove"]),
+  target: Schema.String,
+  inThread: Schema.Boolean,
+  me: Schema.Struct({ name: Schema.String, avatarUrl: Schema.optional(Schema.String) }),
+  context: Schema.Array(ForkSlackCardMessage),
+  /** Readable mention names ("@Arda") the preview highlights. */
+  mentionNames: Schema.Array(Schema.String),
+  /** Reactions: the emoji name and the context message it goes on. */
+  emoji: Schema.optional(Schema.String),
+  reactTs: Schema.optional(Schema.String),
+});
+export type ForkSlackCard = typeof ForkSlackCard.Type;
+
 export const OrchestrationV2UserInputQuestion = Schema.Struct({
   id: TrimmedNonEmptyString,
   header: TrimmedNonEmptyString,
@@ -1589,6 +1611,7 @@ export const OrchestrationV2UserInputQuestion = Schema.Struct({
   allowCustomAnswer: Schema.optional(Schema.Boolean),
   initialAnswer: Schema.optional(Schema.String),
   required: Schema.optional(Schema.Boolean),
+  forkSlack: Schema.optional(ForkSlackCard),
 });
 export type OrchestrationV2UserInputQuestion = typeof OrchestrationV2UserInputQuestion.Type;
 

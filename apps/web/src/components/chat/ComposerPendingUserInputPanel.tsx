@@ -14,6 +14,7 @@ import { cn } from "~/lib/utils";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
+import { ForkSlackCard } from "./ForkSlackCard";
 
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
@@ -274,6 +275,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               lineBreaks
               className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
             />
+            {activeQuestion.forkSlack ? (
+              <ForkSlackCard card={activeQuestion.forkSlack} draft={progress.customAnswer} />
+            ) : null}
             {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
             <div className="-ms-2 mt-1.5 sm:-ms-1.5">
               {activeQuestion.options.map((option, index) => {

@@ -1,8 +1,8 @@
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
-  forkSlackSendAnswer,
+  forkSlackSendDecision,
   forkSlackSendQuestion,
-  readForkSlackSendNames,
+  readForkSlackCardFile,
 } from "./forkSlackSend.ts";
 import {
   compactDynamicToolOutput,
@@ -13370,7 +13370,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
 
           const forkSlackCard = forkSlackSendQuestion(toolName, toolInput, () =>
-            readForkSlackSendNames(callbackOptions.toolUseID),
+            readForkSlackCardFile(callbackOptions.toolUseID),
           );
           const forkSlackQuestion = forkSlackCard?.question;
           if (toolName === "AskUserQuestion" || forkSlackQuestion !== undefined) {
@@ -13431,19 +13431,22 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ),
             );
             if (!(yield* Deferred.isDone(answers))) yield* cancelWithdrawnRequest(artifacts);
-            if (forkSlackQuestion !== undefined) {
-              const message = callbackOptions.signal.aborted
-                ? undefined
-                : forkSlackSendAnswer(resolvedAnswers, forkSlackCard?.codesByName);
-              return message === undefined
+            if (forkSlackCard !== undefined) {
+              const decision = forkSlackSendDecision(
+                forkSlackCard,
+                toolInput,
+                resolvedAnswers,
+                callbackOptions.signal.aborted,
+              );
+              return decision.allow
                 ? ({
-                    behavior: "deny",
-                    message: "The user cancelled this Slack message. Nothing was sent.",
+                    behavior: "allow",
+                    updatedInput: decision.updatedInput,
                     toolUseID: callbackOptions.toolUseID,
                   } satisfies PermissionResult)
                 : ({
-                    behavior: "allow",
-                    updatedInput: { ...toolInput, text: message },
+                    behavior: "deny",
+                    message: decision.message,
                     toolUseID: callbackOptions.toolUseID,
                   } satisfies PermissionResult);
             }
