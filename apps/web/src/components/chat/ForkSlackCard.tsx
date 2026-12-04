@@ -116,7 +116,7 @@ function renderInline(
       nodes.push(
         <code
           key={key}
-          className="rounded border border-border bg-muted/60 px-1 py-px font-mono text-xs text-code"
+          className="rounded border border-border bg-code px-1 py-px font-mono text-xs"
         >
           {code}
         </code>,

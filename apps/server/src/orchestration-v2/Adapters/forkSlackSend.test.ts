@@ -25,6 +25,7 @@ describe("forkSlackSendQuestion", () => {
 
   it("prefills the message and draws the conversation", () => {
     const card = forkSlackSendQuestion(TOOL, { channel_id: "C123", text: "hello\nteam" }, () => ({
+      channelId: "C123",
       target: "#dx-team",
       inThread: true,
       me: { name: "Yusuf" },
@@ -43,6 +44,35 @@ describe("forkSlackSendQuestion", () => {
     });
   });
 
+  it("ignores a file written for another channel", () => {
+    const card = forkSlackSendQuestion(TOOL, { channel_id: "C123", text: "hi" }, () => ({
+      channelId: "C999",
+      target: "#elsewhere",
+    }));
+    expect(card?.question.question).toContain("to C123.");
+  });
+
+  it("keeps mentions that don't stand alone as codes, and sends only standalone names", () => {
+    const text = "<@U1>s and <@U2> hi";
+    const card = forkSlackSendQuestion(TOOL, { channel_id: "C1", text }, () => ({
+      channelId: "C1",
+      mentions: { "<@U1>": "@Arda", "<@U2>": "@Bob", "<#C9|dx-devs>": "#dx-devs", "<@U3>": "@Cem" },
+    }));
+    expect(card?.question.initialAnswer).toBe("<@U1>s and @Bob hi");
+    expect(card?.question.forkSlack?.mentionNames).toEqual(["@Bob", "#dx-devs", "@Cem"]);
+    const decision =
+      card &&
+      forkSlackSendDecision(
+        card,
+        { channel_id: "C1", text },
+        { "slack-message": "@Bob hi, cc @Cem x@Cem #dx-devs-old #dx-devs" },
+        false,
+      );
+    expect(decision).toMatchObject({
+      updatedInput: { text: "<@U2> hi, cc <@U3> x@Cem #dx-devs-old <#C9|dx-devs>" },
+    });
+  });
+
   it("falls back to the channel ID without the file", () => {
     const card = forkSlackSendQuestion(TOOL, { channel_id: "C123", text: "hi" }, () => ({}));
     expect(card?.question.question).toContain("to C123.");
@@ -51,6 +81,7 @@ describe("forkSlackSendQuestion", () => {
   it("shows mentions by name and sends them back as codes", () => {
     const text = "<@U06S38F4FDK> see <#C1|dx-devs>, cc <!here>";
     const card = forkSlackSendQuestion(TOOL, { channel_id: "C1", text }, () => ({
+      channelId: "C1",
       mentions: { "<@U06S38F4FDK>": "@Arda", "<#C1|dx-devs>": "#dx-devs", "<!here>": "@here" },
     }));
     expect(card?.question.initialAnswer).toBe("@Arda see #dx-devs, cc @here");
@@ -74,15 +105,17 @@ describe("forkSlackSendQuestion", () => {
   it("leaves codes raw when the name is ambiguous or already in the text", () => {
     const text = "<@U1> <@U2> <@U3> @Ali";
     const card = forkSlackSendQuestion(TOOL, { channel_id: "C1", text }, () => ({
+      channelId: "C1",
       mentions: { "<@U1>": "@Sam", "<@U2>": "@Sam", "<@U3>": "@Ali", "<@U9>": "@Nobody" },
     }));
     expect(card?.question.initialAnswer).toBe(text);
-    expect(card?.codesByName.size).toBe(0);
+    expect([...(card?.codesByName.keys() ?? [])]).toEqual(["@Nobody"]);
   });
 
   it("asks to react on the named message, and only React allows it", () => {
     const input = { channel_id: "C1", timestamp: "2.2", emoji: ":eyes:" };
     const card = forkSlackSendQuestion("mcp__slack__reactions_add", input, () => ({
+      channelId: "C1",
       target: "#dx-devs",
       context: [{ author: "Arda", text: "merge?", ts: "2.2" }],
     }));
@@ -115,6 +148,7 @@ describe("readForkSlackCardFile", () => {
     NodeFS.writeFileSync(
       NodePath.join(dir, "toolu_1.json"),
       JSON.stringify({
+        channelId: "C1",
         target: "#dx-devs",
         me: { name: "Yusuf", avatarUrl: "http://insecure/a.png" },
         context: [
@@ -125,6 +159,7 @@ describe("readForkSlackCardFile", () => {
       }),
     );
     expect(readForkSlackCardFile("toolu_1", dir)).toEqual({
+      channelId: "C1",
       target: "#dx-devs",
       inThread: false,
       me: { name: "Yusuf" },

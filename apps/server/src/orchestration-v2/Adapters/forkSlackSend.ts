@@ -28,6 +28,7 @@ const CANCEL_REACT = "Don't react";
  * messages, and readable names for Slack's mention codes ("<@U123>" -> "@Arda").
  */
 interface ForkSlackCardFile {
+  readonly channelId?: string;
   readonly target?: string;
   readonly inThread?: boolean;
   readonly me?: { readonly name: string; readonly avatarUrl?: string };
@@ -89,8 +90,10 @@ export function readForkSlackCardFile(
     })
     .slice(-MAX_CONTEXT);
   const target = optionalString(parsed.target);
+  const channelId = optionalString(parsed.channelId);
   const me = readPerson(parsed.me);
   return {
+    ...(channelId ? { channelId } : {}),
     ...(target ? { target } : {}),
     inThread: parsed.inThread === true,
     ...(me ? { me } : {}),
@@ -99,9 +102,17 @@ export function readForkSlackCardFile(
   };
 }
 
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// A name counts as a mention only standing alone: not inside "x@Arda", "@Ardalan" or
+// "#dx-devs-old".
+const BEFORE_WORD = "(?<![\\p{L}\\p{N}_@#])";
+const AFTER_WORD = "(?![\\p{L}\\p{N}_-])";
+
 /**
- * Mention codes that appear in the message, each with a readable name no other code
- * shares and the message doesn't already contain, so swapping back is unambiguous.
+ * Mentions the card can show by name and send back as codes: each name belongs to one
+ * code, isn't already plain text in the message, and every use of its code in the message
+ * stands alone, so the round trip through the editor gives back the same text. Codes
+ * from the recent messages count too, so the user can type "@Cem" and have it notify.
  */
 function usableMentions(
   text: string,
@@ -109,24 +120,27 @@ function usableMentions(
 ): Map<string, string> {
   const byName = new Map<string, string[]>();
   for (const [code, name] of Object.entries(mentions ?? {})) {
-    if (!text.includes(code)) continue;
     if (!/^[@#]\S/.test(name) || /[\n<>]/.test(name)) continue;
     byName.set(name, [...(byName.get(name) ?? []), code]);
   }
   const usable = new Map<string, string>();
   for (const [name, codes] of byName) {
-    if (codes.length === 1 && !text.includes(name)) usable.set(codes[0]!, name);
+    const code = codes[0]!;
+    if (codes.length > 1 || text.includes(name)) continue;
+    const uses = text.split(code).length - 1;
+    const standalone = text.match(new RegExp(BEFORE_WORD + escapeRegExp(code) + AFTER_WORD, "gu"));
+    if ((standalone?.length ?? 0) === uses) usable.set(code, name);
   }
   return usable;
 }
 
-/** Longest key first; `wholeWord` keeps "@Arda" from matching inside "@Ardalan". */
+/** Longest key first; `wholeWord` matches only names standing alone. */
 function replaceAll(text: string, pairs: ReadonlyMap<string, string>, wholeWord = false): string {
   if (pairs.size === 0) return text;
   const keys = [...pairs.keys()].sort((a, b) => b.length - a.length);
-  const alternation = keys.map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const alternation = keys.map(escapeRegExp).join("|");
   const pattern = new RegExp(
-    wholeWord ? `(?:${alternation})(?![\\p{L}\\p{N}_])` : alternation,
+    wholeWord ? `${BEFORE_WORD}(?:${alternation})${AFTER_WORD}` : alternation,
     "gu",
   );
   return text.replace(pattern, (match) => pairs.get(match) ?? match);
@@ -145,8 +159,10 @@ export function forkSlackSendQuestion(
 ): ForkSlackSendCard | undefined {
   const reactionKind = REACTION_TOOLS[toolName];
   if (toolName !== MESSAGE_TOOL && reactionKind === undefined) return undefined;
-  const file = readFile();
   const channelId = optionalString(toolInput.channel_id) ?? "Slack";
+  // A file written for another channel (stale, or not the guard's) is ignored.
+  const read = readFile();
+  const file = read.channelId === channelId ? read : {};
   const target = file.target ?? channelId;
   const allMentions = new Map(Object.entries(file.mentions ?? {}));
   const base = {
@@ -195,7 +211,6 @@ export function forkSlackSendQuestion(
 
   const text = typeof toolInput.text === "string" ? toolInput.text : "";
   const mentions = usableMentions(text, file.mentions);
-  const allNames = [...new Set(allMentions.values())].filter((name) => /^[@#]\S/.test(name));
   return {
     question: {
       id: MESSAGE_QUESTION_ID,
@@ -204,7 +219,7 @@ export function forkSlackSendQuestion(
       options: [{ label: CANCEL_SEND, description: "Cancel this message. Nothing is posted." }],
       allowCustomAnswer: true,
       initialAnswer: replaceAll(text, mentions),
-      forkSlack: { kind: "message", ...base, mentionNames: allNames },
+      forkSlack: { kind: "message", ...base, mentionNames: [...mentions.values()] },
     },
     codesByName: new Map([...mentions].map(([code, name]) => [name, code])),
   };
@@ -253,7 +268,8 @@ export function forkSlackSendDecision(
 ): ForkSlackDecision {
   if (card.question.id === REACTION_QUESTION_ID) {
     const value = aborted ? undefined : firstAnswer(answers, REACTION_QUESTION_ID);
-    return value === "React" || value === "Remove"
+    const approve = card.question.forkSlack?.kind === "reaction_remove" ? "Remove" : "React";
+    return value === approve
       ? { allow: true, updatedInput: toolInput }
       : { allow: false, message: "The user declined this Slack reaction. Nothing changed." };
   }
