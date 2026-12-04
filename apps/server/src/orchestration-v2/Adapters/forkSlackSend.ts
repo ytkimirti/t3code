@@ -131,7 +131,10 @@ function usableMentions(
     const standalone = text.match(new RegExp(BEFORE_WORD + escapeRegExp(code) + AFTER_WORD, "gu"));
     if ((standalone?.length ?? 0) === uses) usable.set(code, name);
   }
-  return usable;
+  // Names that prefix each other ("@Al", "@Al Smith") can still read back differently;
+  // then show every code raw rather than risk mentioning the wrong person.
+  const codesByName = new Map([...usable].map(([code, name]) => [name, code]));
+  return replaceAll(replaceAll(text, usable), codesByName, true) === text ? usable : new Map();
 }
 
 /** Longest key first; `wholeWord` matches only names standing alone. */
@@ -183,6 +186,7 @@ export function forkSlackSendQuestion(
     return {
       question: {
         id: REACTION_QUESTION_ID,
+        allowCustomAnswer: false,
         header: "Slack",
         question: `${verb} :${emoji}: ${reactionKind === "reaction_add" ? "on" : "from"} ${
           author ? `${author}'s message` : "a message"
