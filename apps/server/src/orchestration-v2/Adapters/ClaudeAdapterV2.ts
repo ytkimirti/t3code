@@ -1,5 +1,9 @@
 import * as DocumentText from "../../provider/DocumentText.ts";
-import { forkSlackSendAnswer, forkSlackSendQuestion } from "./forkSlackSend.ts";
+import {
+  forkSlackSendAnswer,
+  forkSlackSendQuestion,
+  readForkSlackSendNames,
+} from "./forkSlackSend.ts";
 import {
   compactDynamicToolOutput,
   mcpToolResultOutput,
@@ -13365,11 +13369,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
           }
 
-          const forkSlackQuestion = forkSlackSendQuestion(
-            toolName,
-            toolInput,
-            callbackOptions.decisionReason,
+          const forkSlackCard = forkSlackSendQuestion(toolName, toolInput, () =>
+            readForkSlackSendNames(callbackOptions.toolUseID),
           );
+          const forkSlackQuestion = forkSlackCard?.question;
           if (toolName === "AskUserQuestion" || forkSlackQuestion !== undefined) {
             const questions =
               forkSlackQuestion === undefined
@@ -13431,7 +13434,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             if (forkSlackQuestion !== undefined) {
               const message = callbackOptions.signal.aborted
                 ? undefined
-                : forkSlackSendAnswer(resolvedAnswers);
+                : forkSlackSendAnswer(resolvedAnswers, forkSlackCard?.codesByName);
               return message === undefined
                 ? ({
                     behavior: "deny",
