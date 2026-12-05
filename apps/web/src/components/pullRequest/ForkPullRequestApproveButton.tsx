@@ -7,7 +7,7 @@ import type {
   PullRequestRef,
 } from "@t3tools/contracts";
 import { CheckIcon } from "lucide-react";
-import { useGT } from "gt-react";
+import { select, useGT } from "gt-react";
 import { useState } from "react";
 
 import { pullRequestEnvironment } from "~/state/pullRequests";
@@ -81,15 +81,13 @@ export function ForkPullRequestApproveButton({
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: gt(
-          "Could not approve this {term, select, mr {merge request} cr {change request} other {pull request}}",
+        title: gt`Could not approve this ${select(
           { term: termKind },
-        ),
+          { mr: "merge request", cr: "change request", other: "pull request" },
+        )}`,
         description: readableFailure(
           squashAtomCommandFailure(result),
-          gt(
-            "The host refused the approval. Check that you have access to review this repository.",
-          ),
+          gt`The host refused the approval. Check that you have access to review this repository.`,
         ),
       });
       return;
@@ -97,10 +95,10 @@ export function ForkPullRequestApproveButton({
     setApprovedHead(headKey);
     toastManager.add({
       type: "success",
-      title: gt(
-        "{term, select, mr {Merge request} cr {Change request} other {Pull request}} approved",
+      title: gt`${select(
         { term: termKind },
-      ),
+        { mr: "Merge request", cr: "Change request", other: "Pull request" },
+      )} approved`,
     });
     onApproved();
   };
@@ -115,21 +113,21 @@ export function ForkPullRequestApproveButton({
               variant="outline"
               disabled={disabled || pending}
               onClick={() => void approve()}
-              aria-label={pending ? gt("Approving...") : gt("Approve")}
+              aria-label={pending ? gt`Approving...` : gt`Approve`}
             >
               <CheckIcon aria-hidden className="size-3.5" />
               <span className="@max-[30rem]/pr-header:hidden">
-                {pending ? gt("Approving...") : gt("Approve")}
+                {pending ? gt`Approving...` : gt`Approve`}
               </span>
             </Button>
           </span>
         }
       />
       <TooltipPopup side="top">
-        {gt(
-          "Approve this {term, select, mr {merge request} cr {change request} other {pull request}}",
+        {gt`Approve this ${select(
           { term: termKind },
-        )}
+          { mr: "merge request", cr: "change request", other: "pull request" },
+        )}`}
       </TooltipPopup>
     </Tooltip>
   );

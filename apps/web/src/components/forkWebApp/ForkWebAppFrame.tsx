@@ -149,7 +149,7 @@ export function ForkWebAppFrame() {
       src={src}
       style={style}
       tabIndex={shown ? 0 : -1}
-      title={config.name.trim() || gt("Web app")}
+      title={config.name.trim() || gt`Web app`}
     />
   );
 }

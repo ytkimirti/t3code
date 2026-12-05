@@ -20,7 +20,7 @@ export function ForkWebAppSidebarItem() {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebar();
   if (forkWebAppOrigin(config.url) === null) return null;
-  const name = config.name.trim() || gt("Web app");
+  const name = config.name.trim() || gt`Web app`;
   const label = badge > 0 ? `${name} (${badge})` : name;
   return (
     <SidebarMenuItem className="shrink-0">

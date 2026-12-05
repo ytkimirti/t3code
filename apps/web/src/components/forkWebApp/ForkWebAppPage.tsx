@@ -24,7 +24,7 @@ export function ForkWebAppPage() {
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden">
       <WorkspacePageHeader electron={isElectron} className="border-b">
-        <h1 className="truncate text-sm font-medium">{config.name.trim() || gt("Web app")}</h1>
+        <h1 className="truncate text-sm font-medium">{config.name.trim() || gt`Web app`}</h1>
       </WorkspacePageHeader>
       {configured ? (
         <div className="min-h-0 flex-1" ref={slotRef} />

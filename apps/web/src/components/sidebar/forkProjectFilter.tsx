@@ -174,25 +174,25 @@ export function ProjectFilterMenu(props: {
   }[] = [
     {
       value: "all",
-      label: gt("All projects"),
+      label: gt`All projects`,
       icon: <LayersIcon className="size-4" />,
       shortcut: shortcutLabel("0", mac),
     },
     {
       value: "upstash",
-      label: gt("Upstash"),
+      label: gt`Upstash`,
       icon: areaIcon(upstashProject, "U"),
       shortcut: shortcutLabel("1", mac),
     },
     {
       value: "cascode",
-      label: gt("Cascode"),
+      label: gt`Cascode`,
       icon: areaIcon(cascodeProject, "C"),
       shortcut: shortcutLabel("2", mac),
     },
     {
       value: "other",
-      label: gt("Everything else"),
+      label: gt`Everything else`,
       icon: <HouseIcon className="size-4" />,
       shortcut: shortcutLabel("3", mac),
     },
@@ -203,8 +203,8 @@ export function ProjectFilterMenu(props: {
       <MenuTrigger
         render={
           <SidebarHeaderIconButton
-            label={gt("Threads from: {area}", { area: current.label })}
-            tooltip={gt("Showing: {area}", { area: current.label })}
+            label={gt`Threads from: ${{ area: current.label }}`}
+            tooltip={gt`Showing: ${{ area: current.label }}`}
           />
         }
       >

@@ -22,15 +22,13 @@ export function ForkWebAppRow() {
   return (
     <SettingsRow
       {...searchableSetting("setting-fork-web-app")}
-      title={gt("Web app page")}
-      description={gt(
-        "A web page with its own sidebar button. It stays loaded, so it can show an unread count.",
-      )}
+      title={gt`Web app page`}
+      description={gt`A web page with its own sidebar button. It stays loaded, so it can show an unread count.`}
       devicePreference
       resetAction={
         config.url !== "" || config.name !== "" ? (
           <SettingResetButton
-            ariaLabel={gt("Remove the web app page")}
+            ariaLabel={gt`Remove the web app page`}
             onClick={() => {
               setUrl("");
               setName("");
@@ -43,7 +41,7 @@ export function ForkWebAppRow() {
         <div className="flex w-full flex-col gap-2 sm:w-72">
           <Input
             aria-invalid={invalid || undefined}
-            aria-label={gt("Web app address")}
+            aria-label={gt`Web app address`}
             onBlur={commit}
             onChange={(event) => setUrl(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -56,13 +54,13 @@ export function ForkWebAppRow() {
             value={url}
           />
           <Input
-            aria-label={gt("Web app name")}
+            aria-label={gt`Web app name`}
             onBlur={commit}
             onChange={(event) => setName(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") commit();
             }}
-            placeholder={gt("Name")}
+            placeholder={gt`Name`}
             size="sm"
             value={name}
           />

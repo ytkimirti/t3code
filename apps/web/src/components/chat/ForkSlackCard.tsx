@@ -262,12 +262,12 @@ export function ForkSlackCard({ card, draft }: { card: ForkSlackCardData; draft:
     <div className="mt-1.5 overflow-hidden rounded-lg border border-border bg-background/70">
       <div className="flex items-center gap-1.5 border-border border-b px-3 py-1.5 text-xs">
         <span className="font-semibold text-foreground">{card.target}</span>
-        {card.inThread ? <span className="text-muted-foreground">{gt("Thread")}</span> : null}
+        {card.inThread ? <span className="text-muted-foreground">{gt`Thread`}</span> : null}
       </div>
       <div className="flex max-h-80 flex-col overflow-y-auto py-1">
         {card.context.length === 0 && isReaction ? (
           <p className="px-3 py-2 text-muted-foreground text-xs">
-            {gt("Couldn't load the message this reaction goes on.")}
+            {gt`Couldn't load the message this reaction goes on.`}
           </p>
         ) : null}
         {card.context.map((message) => {
@@ -308,7 +308,7 @@ export function ForkSlackCard({ card, draft }: { card: ForkSlackCardData; draft:
             className="mx-1 border border-info/40 border-dashed bg-info/5"
             badge={
               <span className="rounded bg-info/15 px-1 font-medium text-3xs text-info uppercase tracking-wide">
-                {gt("Preview")}
+                {gt`Preview`}
               </span>
             }
           />

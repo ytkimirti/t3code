@@ -28,14 +28,12 @@ export function ForkWindowTintRow() {
   return (
     <SettingsRow
       {...searchableSetting("setting-fork-window-tint")}
-      description={gt(
-        "How much color covers the blurred desktop behind the window. 0% shows only the blur.",
-      )}
+      description={gt`How much color covers the blurred desktop behind the window. 0% shows only the blur.`}
       devicePreference
       resetAction={
         tint !== FORK_WINDOW_TINT_DEFAULT ? (
           <SettingResetButton
-            ariaLabel={gt("Reset window tint to default")}
+            ariaLabel={gt`Reset window tint to default`}
             onClick={() => setTint(FORK_WINDOW_TINT_DEFAULT)}
           />
         ) : null
@@ -49,7 +47,7 @@ export function ForkWindowTintRow() {
             {tint}%
           </output>
           <input
-            aria-label={gt("Window tint")}
+            aria-label={gt`Window tint`}
             className="settings-slider min-w-0 flex-1"
             id="fork-window-tint"
             max={100}
