@@ -1,10 +1,14 @@
 // Fork: the Slack approval card. Draws the conversation a message or reaction lands in the
-// way Slack does, with the user's draft (edited in the composer) as a live preview.
+// way Slack does, with the user's draft editable in place.
 /* oxlint-disable react/no-array-index-key -- rendered text segments have no identity beyond their position. */
 import type { ForkSlackCard as ForkSlackCardData } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { Fragment, type ReactNode } from "react";
-import { cn } from "~/lib/utils";
+import { MessagesSquareIcon, PencilIcon, SendHorizontalIcon } from "lucide-react";
+import { Fragment, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { isEditableFocused } from "~/lib/editableFocus";
+import { isInSideChatPane } from "~/lib/sideChatPane";
+import { cn, isMacPlatform } from "~/lib/utils";
+import { Button } from "../ui/button";
 
 const EMOJI: Record<string, string> = {
   "+1": "👍",
@@ -213,107 +217,390 @@ function SlackText({ text, mentionNames }: { text: string; mentionNames: Readonl
   );
 }
 
+/* oxlint-disable shadcn/no-raw-colors -- Slack's mark keeps its brand colors in every theme. */
+function SlackLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden className={className}>
+      <path
+        fill="#E01E5A"
+        d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313z"
+      />
+      <path
+        fill="#36C5F0"
+        d="M8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312z"
+      />
+      <path
+        fill="#2EB67D"
+        d="M18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312z"
+      />
+      <path
+        fill="#ECB22E"
+        d="M15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z"
+      />
+    </svg>
+  );
+}
+/* oxlint-enable shadcn/no-raw-colors */
+
 function Avatar({ name, url }: { name: string; url: string | undefined }) {
   return url ? (
     <img
       src={url}
       alt=""
-      className="size-8 shrink-0 rounded-md object-cover"
+      className="size-9 shrink-0 rounded-lg object-cover"
       referrerPolicy="no-referrer"
     />
   ) : (
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted font-semibold text-muted-foreground text-xs">
+    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted font-semibold text-muted-foreground text-sm">
       {name.slice(0, 1).toUpperCase()}
     </span>
   );
 }
 
-function SlackMessage(props: {
+// Slack folds a run of messages from one person into one block when they are minutes apart.
+const GROUP_WINDOW_SECONDS = 5 * 60;
+
+function continuesGroup(
+  previous: { author: string; ts: string } | undefined,
+  message: { author: string; ts: string },
+): boolean {
+  if (!previous || previous.author !== message.author) return false;
+  const gap = Number.parseFloat(message.ts) - Number.parseFloat(previous.ts);
+  return Number.isFinite(gap) && gap >= 0 && gap < GROUP_WINDOW_SECONDS;
+}
+
+function MessageRow(props: {
   author: string;
   avatarUrl: string | undefined;
   ts: string | undefined;
-  text: string;
-  mentionNames: ReadonlyArray<string>;
+  compact?: boolean;
   badge?: ReactNode;
-  reaction?: ReactNode;
   className?: string;
+  children: ReactNode;
 }) {
+  if (props.compact) {
+    return (
+      <div className={cn("group/msg flex gap-2.5 px-4 py-0.5", props.className)}>
+        <span className="w-9 shrink-0 pt-0.5 text-end text-3xs text-muted-foreground tabular-nums opacity-0 group-hover/msg:opacity-100">
+          {formatTime(props.ts)}
+        </span>
+        <div className="min-w-0 flex-1">{props.children}</div>
+      </div>
+    );
+  }
   return (
-    <div className={cn("flex gap-2 rounded-md px-2 py-1.5", props.className)}>
+    <div className={cn("group/msg flex gap-2.5 px-4 pt-2 pb-0.5", props.className)}>
       <Avatar name={props.author} url={props.avatarUrl} />
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-1.5">
+        <div className="flex items-baseline gap-2 leading-5">
           <span className="font-bold text-sm text-foreground">{props.author}</span>
-          <span className="text-2xs text-muted-foreground">{formatTime(props.ts)}</span>
+          <span className="text-2xs text-muted-foreground tabular-nums">
+            {formatTime(props.ts)}
+          </span>
           {props.badge}
         </div>
-        <SlackText text={props.text} mentionNames={props.mentionNames} />
-        {props.reaction}
+        {props.children}
       </div>
     </div>
   );
 }
 
-export function ForkSlackCard({ card, draft }: { card: ForkSlackCardData; draft: string }) {
+/** A key press meant for the card: nothing editable, no menu or dialog has it. */
+function isCardShortcutTarget(target: EventTarget | null): boolean {
+  if (isInSideChatPane(target) || isEditableFocused(target)) return false;
+  return !(
+    target instanceof HTMLElement &&
+    target.closest(
+      '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
+    )
+  );
+}
+
+export interface ForkSlackApprovalProps {
+  card: ForkSlackCardData;
+  draft: string;
+  initialDraft: string | undefined;
+  disabled: boolean;
+  shortcutsEnabled: boolean;
+  onDraftChange: (value: string) => void;
+  onApprove: () => void;
+  onCancel: () => void;
+}
+
+/**
+ * The Slack approval card: the conversation drawn like Slack, the user's message in place
+ * and editable, and the send and cancel actions. It stands in for the composer while open;
+ * Send submits the composer form, so a message goes out through the normal answer path.
+ */
+export function ForkSlackApproval(props: ForkSlackApprovalProps) {
+  const { card, draft, disabled } = props;
   const gt = useGT();
-  const isReaction = card.kind !== "message";
+  const isMessage = card.kind === "message";
+  const [editing, setEditing] = useState(false);
+  const sendButtonRef = useRef<HTMLButtonElement>(null);
+  const canSend = isMessage ? draft.trim().length > 0 && !disabled : !disabled;
+  const modKey = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
+
+  const approve = () => {
+    if (!canSend) return;
+    if (isMessage) {
+      const button = sendButtonRef.current;
+      button?.form?.requestSubmit(button);
+    } else {
+      props.onApprove();
+    }
+  };
+  const onShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.defaultPrevented || event.repeat) return;
+    if (!isCardShortcutTarget(event.target)) return;
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      approve();
+      return;
+    }
+    if (isMessage && !disabled && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (event.key === "e" || event.key === "E") {
+        event.preventDefault();
+        setEditing(true);
+      }
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens on the document for the card's shortcuts while the composer editor is hidden behind it
+  useEffect(() => {
+    if (!props.shortcutsEnabled) return;
+    const handler = (event: globalThis.KeyboardEvent) => onShortcut(event);
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [props.shortcutsEnabled]);
+
   const reactionEmoji = card.emoji ? (emojiFor(card.emoji) ?? `:${card.emoji}:`) : "";
+
   return (
-    <div className="mt-1.5 overflow-hidden rounded-lg border border-border bg-background/70">
-      <div className="flex items-center gap-1.5 border-border border-b px-3 py-1.5 text-xs">
-        <span className="font-semibold text-foreground">{card.target}</span>
-        {card.inThread ? <span className="text-muted-foreground">{gt`Thread`}</span> : null}
-      </div>
-      <div className="flex max-h-80 flex-col overflow-y-auto py-1">
-        {card.context.length === 0 && isReaction ? (
-          <p className="px-3 py-2 text-muted-foreground text-xs">
-            {gt`Couldn't load the message this reaction goes on.`}
-          </p>
+    <div data-fork-slack-card={card.kind} className="flex min-w-0 flex-col">
+      <div className="flex h-10 items-center gap-2 border-border/70 border-b px-4">
+        <SlackLogo className="size-3.5 shrink-0" />
+        <span className="truncate font-semibold text-sm text-foreground">{card.target}</span>
+        {card.inThread ? (
+          <span className="flex shrink-0 items-center gap-1 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-2xs text-muted-foreground">
+            <MessagesSquareIcon className="size-3" />
+            {gt({ context: "a Slack message thread" })`Thread`}
+          </span>
         ) : null}
-        {card.context.map((message) => {
-          const reacted = isReaction && message.ts === card.reactTs;
-          return (
-            <SlackMessage
-              key={message.ts}
-              author={message.author}
-              avatarUrl={message.avatarUrl}
-              ts={message.ts}
-              text={decodeEntities(message.text)}
-              mentionNames={card.mentionNames}
-              className={cn(reacted && "bg-warning/10")}
-              reaction={
-                reacted ? (
+      </div>
+
+      {/* Reversed so it opens scrolled to the newest message, where the draft is. */}
+      <div className="flex max-h-[min(28rem,55dvh)] flex-col-reverse overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,transparent,black_1rem)]">
+        <div className="py-2">
+          {card.context.length === 0 && !isMessage ? (
+            <p className="px-4 py-2 text-muted-foreground text-xs">
+              {gt`Couldn't load the message this reaction goes on.`}
+            </p>
+          ) : null}
+          {card.context.map((message, index) => {
+            const reacted = !isMessage && message.ts === card.reactTs;
+            return (
+              <MessageRow
+                key={message.ts}
+                author={message.author}
+                avatarUrl={message.avatarUrl}
+                ts={message.ts}
+                compact={!reacted && continuesGroup(card.context[index - 1], message)}
+                className={cn(
+                  "hover:bg-foreground/[0.025]",
+                  reacted && "mx-2 rounded-lg bg-warning/8 px-2 hover:bg-warning/8",
+                )}
+              >
+                <SlackText text={decodeEntities(message.text)} mentionNames={card.mentionNames} />
+                {reacted ? (
                   <span
                     className={cn(
-                      "mt-1 inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-xs",
+                      "mt-1 mb-0.5 inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs",
                       card.kind === "reaction_add"
-                        ? "border-info/60 bg-info/15 text-info"
+                        ? "border-info/50 bg-info/12 font-medium text-info"
                         : "border-border text-muted-foreground line-through",
                     )}
                   >
-                    {reactionEmoji} <span>1</span>
+                    <span className="text-sm leading-none">{reactionEmoji}</span>
+                    <span>1</span>
                   </span>
-                ) : undefined
-              }
+                ) : null}
+              </MessageRow>
+            );
+          })}
+          {isMessage ? (
+            <DraftMessage
+              card={card}
+              draft={draft}
+              initialDraft={props.initialDraft}
+              editing={editing}
+              disabled={disabled}
+              modKey={modKey}
+              onEditingChange={setEditing}
+              onDraftChange={props.onDraftChange}
+              onSend={approve}
             />
-          );
-        })}
-        {!isReaction ? (
-          <SlackMessage
-            author={card.me.name}
-            avatarUrl={card.me.avatarUrl}
-            ts={undefined}
-            text={draft}
-            mentionNames={card.mentionNames}
-            className="mx-1 border border-info/40 border-dashed bg-info/5"
-            badge={
-              <span className="rounded bg-info/15 px-1 font-medium text-3xs text-info uppercase tracking-wide">
-                {gt`Preview`}
-              </span>
-            }
-          />
-        ) : null}
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 border-border/70 border-t px-4 py-2">
+        <p className="min-w-0 flex-1 text-2xs text-muted-foreground">
+          {isMessage
+            ? editing
+              ? gt`Enter or Esc to finish editing, Shift+Enter for a new line`
+              : gt`Sends as you. Click the message or press E to edit it.`
+            : card.kind === "reaction_add"
+              ? gt`Reacts as you.`
+              : gt`Removes your reaction.`}
+        </p>
+        <div className="ms-auto flex items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+            onClick={props.onCancel}
+          >
+            {isMessage ? gt`Don't send` : gt`Don't react`}
+          </Button>
+          <Button
+            ref={sendButtonRef}
+            type={isMessage ? "submit" : "button"}
+            size="sm"
+            disabled={!canSend}
+            onClick={isMessage ? undefined : props.onApprove}
+          >
+            {isMessage ? (
+              <>
+                <SendHorizontalIcon />
+                {gt({ context: "verb, posts a Slack message" })`Send`}
+              </>
+            ) : card.kind === "reaction_add" ? (
+              <>
+                <span className="text-sm leading-none">{reactionEmoji}</span>
+                {gt({ context: "verb, adds a Slack reaction" })`React`}
+              </>
+            ) : (
+              gt`Remove reaction`
+            )}
+            <kbd className="-me-1 rounded bg-primary-foreground/15 px-1 font-medium font-sans text-primary-foreground/80 text-xs">
+              {modKey}↵
+            </kbd>
+          </Button>
+        </div>
       </div>
     </div>
+  );
+}
+
+function DraftMessage(props: {
+  card: ForkSlackCardData;
+  draft: string;
+  initialDraft: string | undefined;
+  editing: boolean;
+  disabled: boolean;
+  modKey: string;
+  onEditingChange: (editing: boolean) => void;
+  onDraftChange: (value: string) => void;
+  onSend: () => void;
+}) {
+  const { card, draft } = props;
+  const gt = useGT();
+  const editing = props.editing && !props.disabled;
+  const { initialDraft } = props;
+  const edited = initialDraft !== undefined && draft !== initialDraft;
+  const badge = (
+    <>
+      <span className="rounded bg-info/12 px-1.5 py-px font-semibold text-3xs text-info uppercase tracking-wide">
+        {gt({ context: "an unsent message" })`Draft`}
+      </span>
+      {edited ? (
+        <span className="text-2xs text-muted-foreground">
+          {gt({ context: "marks a changed message" })`(edited)`}
+        </span>
+      ) : null}
+      {edited && !props.disabled ? (
+        <button
+          type="button"
+          className="cursor-pointer text-2xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+          // Keeps the edit box open: a blur would close it before the click lands.
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => props.onDraftChange(initialDraft)}
+        >
+          {gt`Undo edits`}
+        </button>
+      ) : null}
+    </>
+  );
+  return (
+    <MessageRow
+      author={card.me.name}
+      avatarUrl={card.me.avatarUrl}
+      ts={undefined}
+      badge={badge}
+      className="relative mx-2 mt-1 rounded-lg bg-info/[0.06] px-2 pb-2"
+    >
+      {editing ? (
+        <textarea
+          ref={(element) => {
+            // Opens with the caret after the text, the way Slack's edit box does.
+            if (!element || element === document.activeElement) return;
+            element.focus();
+            element.setSelectionRange(element.value.length, element.value.length);
+          }}
+          value={draft}
+          aria-label={gt`Slack message`}
+          rows={2}
+          className="mt-1 block max-h-72 min-h-16 w-full resize-none rounded-md border border-foreground/15 bg-transparent px-2.5 py-2 text-sm leading-normal text-foreground outline-none [field-sizing:content] focus:border-foreground/30"
+          onChange={(event) => props.onDraftChange(event.target.value)}
+          onBlur={() => props.onEditingChange(false)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault();
+              props.onEditingChange(false);
+              props.onSend();
+              return;
+            }
+            if (event.key === "Escape" || (event.key === "Enter" && !event.shiftKey)) {
+              event.preventDefault();
+              event.stopPropagation();
+              props.onEditingChange(false);
+            }
+          }}
+        />
+      ) : (
+        <>
+          <div
+            className={cn("rounded-sm", !props.disabled && "cursor-text")}
+            onClick={(event) => {
+              if (props.disabled) return;
+              if (event.target instanceof Element && event.target.closest("a")) return;
+              props.onEditingChange(true);
+            }}
+          >
+            {draft.trim().length > 0 ? (
+              <SlackText text={draft} mentionNames={card.mentionNames} />
+            ) : (
+              <p className="text-muted-foreground text-sm italic">{gt`Empty message`}</p>
+            )}
+          </div>
+          {props.disabled ? null : (
+            <span className="absolute -top-2.5 end-3 rounded-md opacity-0 shadow-sm transition-opacity group-hover/msg:opacity-100 has-focus-visible:opacity-100">
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="outline"
+                aria-label={gt`Edit message`}
+                title={gt`Edit message (E)`}
+                onClick={() => props.onEditingChange(true)}
+              >
+                <PencilIcon />
+              </Button>
+            </span>
+          )}
+        </>
+      )}
+    </MessageRow>
   );
 }

@@ -15,7 +15,7 @@ import { isEditableFocused } from "~/lib/editableFocus";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
-import { ForkSlackCard } from "./ForkSlackCard";
+import { ForkSlackApproval } from "./ForkSlackCard";
 
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
@@ -28,6 +28,7 @@ interface PendingUserInputPanelProps {
   onToggleOption: (questionId: string, optionValue: string) => void;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
+  onChangeCustomAnswer?: (questionId: string, value: string) => void;
 }
 
 export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserInputPanel({
@@ -41,6 +42,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   onToggleOption,
   onAdvance,
   onDismiss,
+  onChangeCustomAnswer,
 }: PendingUserInputPanelProps) {
   if (pendingUserInputs.length === 0) return null;
   const activePrompt = pendingUserInputs[0];
@@ -59,6 +61,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       onToggleOption={onToggleOption}
       onAdvance={onAdvance}
       onDismiss={onDismiss}
+      onChangeCustomAnswer={onChangeCustomAnswer}
     />
   );
 });
@@ -74,6 +77,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onToggleOption,
   onAdvance,
   onDismiss,
+  onChangeCustomAnswer,
 }: {
   prompt: PendingUserInput;
   cwd: string | undefined;
@@ -85,6 +89,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onToggleOption: (questionId: string, optionValue: string) => void;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
+  onChangeCustomAnswer: ((questionId: string, value: string) => void) | undefined;
 }) {
   const gt = useGT();
   // Message-mode requests remain answerable after their provider turn ends.
@@ -154,6 +159,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a document keydown listener for digit shortcuts while a question is answerable
   useEffect(() => {
     if (!activeQuestion || responseDisabled || isCollapsed || backgroundThread) return;
+    // The Slack card takes its own keys; a stray digit must not cancel or send as the user.
+    if (activeQuestion.forkSlack) return;
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
@@ -182,6 +189,33 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   if (!activeQuestion) {
     return null;
+  }
+
+  if (activeQuestion.forkSlack) {
+    const questionId = activeQuestion.id;
+    const [approveOption, cancelOption] =
+      activeQuestion.forkSlack.kind === "message"
+        ? [undefined, activeQuestion.options[0]]
+        : [activeQuestion.options[0], activeQuestion.options.at(-1)];
+    const choose = (option: (typeof activeQuestion.options)[number] | undefined) => {
+      if (option) handleOptionSelection(questionId, option.value ?? option.label);
+    };
+    return (
+      <ForkSlackApproval
+        card={activeQuestion.forkSlack}
+        draft={progress.customAnswer}
+        initialDraft={activeQuestion.initialAnswer}
+        disabled={responseDisabled}
+        shortcutsEnabled={!responseDisabled && !backgroundThread}
+        onDraftChange={(value) => onChangeCustomAnswer?.(questionId, value)}
+        onApprove={() => choose(approveOption)}
+        onCancel={() => {
+          // Cleared first, so the draft is dropped instead of set aside into the thread composer.
+          onChangeCustomAnswer?.(questionId, "");
+          choose(cancelOption);
+        }}
+      />
+    );
   }
 
   const promptDirection = markdownProseDirection(
@@ -274,9 +308,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               lineBreaks
               className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
             />
-            {activeQuestion.forkSlack ? (
-              <ForkSlackCard card={activeQuestion.forkSlack} draft={progress.customAnswer} />
-            ) : null}
             {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
             <div className="-ms-2 mt-1.5 sm:-ms-1.5">
               {activeQuestion.options.map((option, index) => {

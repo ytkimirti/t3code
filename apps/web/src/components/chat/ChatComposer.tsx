@@ -1345,7 +1345,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
-  const showComposerTopDrawer = pendingUserInputs.length > 0;
+  // Fork: a Slack approval card replaces the composer, so the message is edited in place.
+  const forkSlackCardActive = activePendingProgress?.activeQuestion?.forkSlack !== undefined;
+  const showComposerTopDrawer = pendingUserInputs.length > 0 && !forkSlackCardActive;
   const showCollapsedMobilePromptRow = isComposerCollapsedMobile;
   const showComposerAttachAction =
     fileStagingLimit !== null &&
@@ -3929,6 +3931,34 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     },
   );
+  const pendingUserInputPanel = (
+    <ComposerPendingUserInputPanel
+      pendingUserInputs={pendingUserInputs}
+      cwd={gitCwd ?? undefined}
+      threadRef={routeThreadRef}
+      disabled={!canOperateThread}
+      respondingRequestIds={
+        activePendingIsResponding && activePendingUserInput
+          ? [...respondingRequestIds, activePendingUserInput.requestId]
+          : respondingRequestIds
+      }
+      answers={activePendingDraftAnswers}
+      questionIndex={activePendingQuestionIndex}
+      onToggleOption={onSelectActivePendingUserInputOption}
+      onAdvance={onAdvanceActivePendingUserInput}
+      onDismiss={onDismissActivePendingUserInput}
+      onChangeCustomAnswer={(questionId, value) =>
+        onChangeActivePendingUserInputCustomAnswer(
+          questionId,
+          value,
+          value.length,
+          value.length,
+          false,
+        )
+      }
+    />
+  );
+
   return (
     <form
       ref={composerFormRef}
@@ -4000,24 +4030,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           {showComposerTopDrawer ? (
             <ComposerBanner.Attachment>
               <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
-                {pendingUserInputs.length > 0 ? (
-                  <ComposerPendingUserInputPanel
-                    pendingUserInputs={pendingUserInputs}
-                    cwd={gitCwd ?? undefined}
-                    threadRef={routeThreadRef}
-                    disabled={!canOperateThread}
-                    respondingRequestIds={
-                      activePendingIsResponding && activePendingUserInput
-                        ? [...respondingRequestIds, activePendingUserInput.requestId]
-                        : respondingRequestIds
-                    }
-                    answers={activePendingDraftAnswers}
-                    questionIndex={activePendingQuestionIndex}
-                    onToggleOption={onSelectActivePendingUserInputOption}
-                    onAdvance={onAdvanceActivePendingUserInput}
-                    onDismiss={onDismissActivePendingUserInput}
-                  />
-                ) : null}
+                {pendingUserInputs.length > 0 ? pendingUserInputPanel : null}
               </ComposerBanner.Root>
             </ComposerBanner.Attachment>
           ) : null}
@@ -4042,8 +4055,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ref={composerMainSurfaceRef}
           data-inline-resting-controls="true"
         >
+          {forkSlackCardActive ? pendingUserInputPanel : null}
           <div
             ref={composerSurfaceRef}
+            hidden={forkSlackCardActive}
             data-chat-composer-surface="true"
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
