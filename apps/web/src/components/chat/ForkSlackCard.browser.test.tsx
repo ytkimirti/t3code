@@ -69,11 +69,13 @@ it("ignores keys typed as the card opens, then E edits and Ctrl+Enter sends", as
   await expect.element(screen.getByText("(edited)")).toBeVisible();
 });
 
-it("locks after Don't send until the answer is sent, and unlocks if it never is", async () => {
+it("ignores clicks as the card opens, and locks after Don't send until it is answered", async () => {
   using _timers = fakeTimers();
   const onCancel = vi.fn();
   await using screen = await render(<Harness onCancel={onCancel} />);
+  await expect.element(screen.getByRole("button", { name: "Don't send" })).toBeDisabled();
 
+  await act(() => vi.advanceTimersByTime(1000));
   await screen.getByRole("button", { name: "Don't send" }).click();
   expect(onCancel).toHaveBeenCalledTimes(1);
   await expect.element(screen.getByRole("button", { name: "Don't send" })).toBeDisabled();
@@ -84,6 +86,7 @@ it("locks after Don't send until the answer is sent, and unlocks if it never is"
 });
 
 it("stays locked while a reaction answer is sending and unlocks when it fails", async () => {
+  using _timers = fakeTimers();
   const reaction: ForkSlackCard = {
     ...card,
     kind: "reaction_add",
@@ -92,11 +95,14 @@ it("stays locked while a reaction answer is sending and unlocks when it fails", 
   };
   const onApprove = vi.fn();
   await using screen = await render(<Harness card={reaction} onApprove={onApprove} />);
+  await act(() => vi.advanceTimersByTime(1000));
 
   await screen.getByRole("button", { name: /React/ }).click();
   expect(onApprove).toHaveBeenCalledTimes(1);
   await screen.rerender(<Harness card={reaction} onApprove={onApprove} responding />);
   await expect.element(screen.getByRole("button", { name: "Don't react" })).toBeDisabled();
   await screen.rerender(<Harness card={reaction} onApprove={onApprove} />);
+  await expect.element(screen.getByRole("button", { name: "Don't react" })).toBeDisabled();
+  await act(() => vi.advanceTimersByTime(2000));
   await expect.element(screen.getByRole("button", { name: "Don't react" })).toBeEnabled();
 });

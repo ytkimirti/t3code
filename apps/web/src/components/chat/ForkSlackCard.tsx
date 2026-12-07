@@ -4,7 +4,15 @@
 import type { ForkSlackCard as ForkSlackCardData } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { MessagesSquareIcon, PencilIcon, SendHorizontalIcon, SquareIcon } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { cn, isMacPlatform } from "~/lib/utils";
@@ -330,10 +338,13 @@ export interface ForkSlackApprovalProps {
   onStop: (() => void) | undefined;
 }
 
-// Keys typed for the composer just before the card replaced it must not edit or send the message.
-const SHORTCUT_ARM_DELAY_MS = 800;
+// Keys and clicks meant for the composer just before the card replaced it must not edit, send
+// or cancel the message, so the card takes input only after a moment.
+const ARM_DELAY_MS = 800;
 // A choice that never reaches the server (it returned early) unlocks the card again.
 const CHOICE_UNLOCK_MS = 3000;
+// After an answer is sent the request closes shortly; if it is still here, sending failed.
+const SENT_UNLOCK_MS = 1500;
 
 /**
  * The Slack approval card: the conversation drawn like Slack, the user's message in place
@@ -347,10 +358,12 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
   const [editing, setEditing] = useState(false);
   // A choice is answered a moment later; an edit in between would replace it with the draft.
   // It stays locked while the answer is sent and unlocks if sending fails.
-  const [choice, setChoice] = useState<"none" | "chosen" | "sending">("none");
+  const [choice, setChoice] = useState<"none" | "chosen" | "sending" | "sent">("none");
   if (choice === "chosen" && props.responding) setChoice("sending");
-  if (choice === "sending" && !props.responding) setChoice("none");
-  const disabled = props.disabled || choice !== "none";
+  if (choice === "sending" && !props.responding) setChoice("sent");
+  const [armed, setArmed] = useState(false);
+  const disabled = props.disabled || choice !== "none" || !armed;
+  if (editing && disabled) setEditing(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const sendButtonRef = useRef<HTMLButtonElement>(null);
   const canSend = isMessage ? draft.trim().length > 0 && !disabled : !disabled;
@@ -393,25 +406,27 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens on the document for the card's shortcuts while the composer editor is hidden behind it
   useEffect(() => {
-    if (!props.shortcutsEnabled) return;
+    if (!props.shortcutsEnabled || !armed) return;
     const handler = (event: globalThis.KeyboardEvent) => onShortcut(event);
-    const timer = window.setTimeout(
-      () => document.addEventListener("keydown", handler),
-      SHORTCUT_ARM_DELAY_MS,
-    );
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("keydown", handler);
-    };
-  }, [props.shortcutsEnabled]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer unlocks a choice the server never received
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [armed, props.shortcutsEnabled]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer arms the card once input meant for the composer has passed
   useEffect(() => {
-    if (choice !== "chosen") return;
-    const timer = window.setTimeout(() => setChoice("none"), CHOICE_UNLOCK_MS);
+    const timer = window.setTimeout(() => setArmed(true), ARM_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer unlocks a choice that never reached the server or whose request outlived a failed send
+  useEffect(() => {
+    if (choice !== "chosen" && choice !== "sent") return;
+    const timer = window.setTimeout(
+      () => setChoice("none"),
+      choice === "chosen" ? CHOICE_UNLOCK_MS : SENT_UNLOCK_MS,
+    );
     return () => window.clearTimeout(timer);
   }, [choice]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes focus off the composer editor this card just hid, so keys stop reaching it
-  useEffect(() => {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes focus off the composer editor this card just hid, before the next key can reach it
+  useLayoutEffect(() => {
     const root = rootRef.current;
     const active = document.activeElement;
     if (!root || !(active instanceof HTMLElement) || root.contains(active)) return;
@@ -616,7 +631,12 @@ function DraftMessage(props: {
           onBlur={() => props.onEditingChange(false)}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            if (
+              event.key === "Enter" &&
+              (event.metaKey || event.ctrlKey) &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
               event.preventDefault();
               props.onEditingChange(false);
               props.onSend();
