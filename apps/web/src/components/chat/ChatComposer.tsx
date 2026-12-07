@@ -707,7 +707,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const isLiteralPendingAnswer = activePendingProgress?.activeQuestion?.initialAnswer !== undefined;
   // Fork: a Slack approval card replaces the composer, so the message is edited in place. Nothing
   // may reach the hidden editor meanwhile: no typed or pasted text, attachments, or dictation.
-  const forkSlackCardActive = activePendingProgress?.activeQuestion?.forkSlack !== undefined;
+  const forkSlackCardActive =
+    activePendingProgress?.activeQuestion?.forkSlack !== undefined &&
+    pendingUserInputs[0]?.dismissible !== true;
   const isEditingQueuedMessage = editingQueuedAttachments !== null;
   const applyThreadModelPick = useApplyThreadModelPick();
   const composerDraft = useComposerThreadDraft(composerDraftTarget);

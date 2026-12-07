@@ -339,8 +339,8 @@ export interface ForkSlackApprovalProps {
 }
 
 // Keys and clicks meant for the composer just before the card replaced it must not edit, send
-// or cancel the message, so the card takes input only after a moment.
-const ARM_DELAY_MS = 800;
+// or cancel the message, so the card takes input only after a quiet moment: typing restarts it.
+const ARM_DELAY_MS = 1200;
 // A choice that never reaches the server (it returned early) unlocks the card again.
 const CHOICE_UNLOCK_MS = 3000;
 // After an answer is sent the request closes shortly; if it is still here, sending failed.
@@ -371,11 +371,11 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
 
   const approve = () => {
     if (!canSend) return;
+    setChoice("chosen");
     if (isMessage) {
       const button = sendButtonRef.current;
       button?.form?.requestSubmit(button);
     } else {
-      setChoice("chosen");
       props.onApprove();
     }
   };
@@ -413,9 +413,18 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
   }, [armed, props.shortcutsEnabled]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer arms the card once input meant for the composer has passed
   useEffect(() => {
-    const timer = window.setTimeout(() => setArmed(true), ARM_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
+    if (armed) return;
+    let timer = window.setTimeout(() => setArmed(true), ARM_DELAY_MS);
+    const restart = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setArmed(true), ARM_DELAY_MS);
+    };
+    document.addEventListener("keydown", restart, true);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("keydown", restart, true);
+    };
+  }, [armed]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer unlocks a choice that never reached the server or whose request outlived a failed send
   useEffect(() => {
     if (choice !== "chosen" && choice !== "sent") return;
@@ -515,6 +524,7 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
             size="xs"
             variant="ghost-muted"
             title={gt`Stop the agent`}
+            disabled={!armed}
             onClick={props.onStop}
           >
             <SquareIcon className="fill-current" />
@@ -541,7 +551,8 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
             type={isMessage ? "submit" : "button"}
             size="sm"
             disabled={!canSend}
-            onClick={isMessage ? undefined : approve}
+            // A message goes out through the form's submit; the click only locks the card.
+            onClick={isMessage ? () => setChoice("chosen") : approve}
           >
             {isMessage ? (
               <>

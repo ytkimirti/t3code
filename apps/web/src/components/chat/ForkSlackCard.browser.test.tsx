@@ -54,8 +54,14 @@ it("ignores keys typed as the card opens, then E edits and Ctrl+Enter sends", as
   await userEvent.keyboard("e{Control>}{Enter}{/Control}");
   expect(document.querySelector("textarea")).toBeNull();
   expect(onSubmit).not.toHaveBeenCalled();
-
+  // Typing keeps the card disarmed, so a pause mid-sentence does not hand it the rest.
   await act(() => vi.advanceTimersByTime(1000));
+  await userEvent.keyboard("x");
+  await act(() => vi.advanceTimersByTime(1000));
+  await userEvent.keyboard("e");
+  expect(document.querySelector("textarea")).toBeNull();
+
+  await act(() => vi.advanceTimersByTime(1500));
   await userEvent.keyboard("e");
   const editor = screen.getByRole("textbox", { name: "Slack message" });
   await expect.element(editor).toHaveFocus();
@@ -66,6 +72,7 @@ it("ignores keys typed as the card opens, then E edits and Ctrl+Enter sends", as
   expect(onSubmit).not.toHaveBeenCalled();
   await userEvent.keyboard("{Control>}{Enter}{/Control}");
   expect(onSubmit).toHaveBeenCalledWith("Agent draft!");
+  await expect.element(screen.getByRole("button", { name: /Send/ })).toBeDisabled();
   await expect.element(screen.getByText("(edited)")).toBeVisible();
 });
 
@@ -75,7 +82,7 @@ it("ignores clicks as the card opens, and locks after Don't send until it is ans
   await using screen = await render(<Harness onCancel={onCancel} />);
   await expect.element(screen.getByRole("button", { name: "Don't send" })).toBeDisabled();
 
-  await act(() => vi.advanceTimersByTime(1000));
+  await act(() => vi.advanceTimersByTime(1500));
   await screen.getByRole("button", { name: "Don't send" }).click();
   expect(onCancel).toHaveBeenCalledTimes(1);
   await expect.element(screen.getByRole("button", { name: "Don't send" })).toBeDisabled();
@@ -95,7 +102,7 @@ it("stays locked while a reaction answer is sending and unlocks when it fails", 
   };
   const onApprove = vi.fn();
   await using screen = await render(<Harness card={reaction} onApprove={onApprove} />);
-  await act(() => vi.advanceTimersByTime(1000));
+  await act(() => vi.advanceTimersByTime(1500));
 
   await screen.getByRole("button", { name: /React/ }).click();
   expect(onApprove).toHaveBeenCalledTimes(1);

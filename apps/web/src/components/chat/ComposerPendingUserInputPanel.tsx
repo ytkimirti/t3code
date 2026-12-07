@@ -197,7 +197,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     return null;
   }
 
-  if (activeQuestion.forkSlack) {
+  // After a server restart the Slack call is gone and the request only takes a chat reply, so
+  // it gets the plain question UI, which can be dismissed.
+  if (activeQuestion.forkSlack && !prompt.dismissible) {
     const questionId = activeQuestion.id;
     const [approveOption, cancelOption] =
       activeQuestion.forkSlack.kind === "message"
