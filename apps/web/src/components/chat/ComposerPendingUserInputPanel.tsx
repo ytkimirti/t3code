@@ -212,6 +212,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         draft={progress.customAnswer}
         initialDraft={activeQuestion.initialAnswer}
         disabled={responseDisabled}
+        responding={isResponding}
         shortcutsEnabled={!responseDisabled && !backgroundThread}
         onDraftChange={(value) => onChangeCustomAnswer?.(questionId, value)}
         onApprove={() => choose(approveOption)}

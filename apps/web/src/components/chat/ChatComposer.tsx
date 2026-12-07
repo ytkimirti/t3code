@@ -705,6 +705,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const activePendingProgress = holdingUserInput ? null : incomingPendingProgress;
   const activePendingIsResponding = !holdingUserInput && incomingPendingIsResponding;
   const isLiteralPendingAnswer = activePendingProgress?.activeQuestion?.initialAnswer !== undefined;
+  // Fork: a Slack approval card replaces the composer, so the message is edited in place. Nothing
+  // may reach the hidden editor meanwhile: no typed or pasted text, attachments, or dictation.
+  const forkSlackCardActive = activePendingProgress?.activeQuestion?.forkSlack !== undefined;
   const isEditingQueuedMessage = editingQueuedAttachments !== null;
   const applyThreadModelPick = useApplyThreadModelPick();
   const composerDraft = useComposerThreadDraft(composerDraftTarget);
@@ -733,6 +736,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const attachmentDraftTarget = questionAttachmentTarget ?? composerDraftTarget;
   const attachmentDraft = useComposerThreadDraft(attachmentDraftTarget);
   const questionTakesSnapShots =
+    !forkSlackCardActive &&
     supportsQuestionAttachments &&
     activePendingProgress?.activeQuestion?.allowCustomAnswer !== false &&
     !activePendingIsResponding;
@@ -1345,8 +1349,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
-  // Fork: a Slack approval card replaces the composer, so the message is edited in place.
-  const forkSlackCardActive = activePendingProgress?.activeQuestion?.forkSlack !== undefined;
   const showComposerTopDrawer = pendingUserInputs.length > 0 && !forkSlackCardActive;
   const showCollapsedMobilePromptRow = isComposerCollapsedMobile;
   const showComposerAttachAction =
@@ -2050,6 +2052,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const readComposerSnapshotStable = useStableCallback(readComposerSnapshot);
 
   const dictationDisabled =
+    forkSlackCardActive ||
     !canOperateThread ||
     environmentUnavailable !== null ||
     projectSelectionRequired ||
@@ -2975,7 +2978,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       )
     : bannerItems;
 
-  // The Slack card hides the editor: stray keys, pastes and mentions must not change its message unseen.
   const canInsertComposerText =
     !forkSlackCardActive &&
     !activePendingIsResponding &&

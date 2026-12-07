@@ -321,12 +321,19 @@ export interface ForkSlackApprovalProps {
   draft: string;
   initialDraft: string | undefined;
   disabled: boolean;
+  /** The answer is on its way to the server. */
+  responding: boolean;
   shortcutsEnabled: boolean;
   onDraftChange: (value: string) => void;
   onApprove: () => void;
   onCancel: () => void;
   onStop: (() => void) | undefined;
 }
+
+// Keys typed for the composer just before the card replaced it must not edit or send the message.
+const SHORTCUT_ARM_DELAY_MS = 800;
+// A choice that never reaches the server (it returned early) unlocks the card again.
+const CHOICE_UNLOCK_MS = 3000;
 
 /**
  * The Slack approval card: the conversation drawn like Slack, the user's message in place
@@ -339,8 +346,12 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
   const isMessage = card.kind === "message";
   const [editing, setEditing] = useState(false);
   // A choice is answered a moment later; an edit in between would replace it with the draft.
-  const [settled, setSettled] = useState(false);
-  const disabled = props.disabled || settled;
+  // It stays locked while the answer is sent and unlocks if sending fails.
+  const [choice, setChoice] = useState<"none" | "chosen" | "sending">("none");
+  if (choice === "chosen" && props.responding) setChoice("sending");
+  if (choice === "sending" && !props.responding) setChoice("none");
+  const disabled = props.disabled || choice !== "none";
+  const rootRef = useRef<HTMLDivElement>(null);
   const sendButtonRef = useRef<HTMLButtonElement>(null);
   const canSend = isMessage ? draft.trim().length > 0 && !disabled : !disabled;
   const modKey = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
@@ -351,19 +362,24 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
       const button = sendButtonRef.current;
       button?.form?.requestSubmit(button);
     } else {
-      setSettled(true);
+      setChoice("chosen");
       props.onApprove();
     }
   };
   const cancel = () => {
-    setSettled(true);
+    setChoice("chosen");
     setEditing(false);
     props.onCancel();
   };
   const onShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
     if (!isCardShortcutTarget(event.target)) return;
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    if (
+      event.key === "Enter" &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.shiftKey &&
+      !event.altKey
+    ) {
       event.preventDefault();
       approve();
       return;
@@ -379,14 +395,38 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
   useEffect(() => {
     if (!props.shortcutsEnabled) return;
     const handler = (event: globalThis.KeyboardEvent) => onShortcut(event);
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
+    const timer = window.setTimeout(
+      () => document.addEventListener("keydown", handler),
+      SHORTCUT_ARM_DELAY_MS,
+    );
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("keydown", handler);
+    };
   }, [props.shortcutsEnabled]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer unlocks a choice the server never received
+  useEffect(() => {
+    if (choice !== "chosen") return;
+    const timer = window.setTimeout(() => setChoice("none"), CHOICE_UNLOCK_MS);
+    return () => window.clearTimeout(timer);
+  }, [choice]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes focus off the composer editor this card just hid, so keys stop reaching it
+  useEffect(() => {
+    const root = rootRef.current;
+    const active = document.activeElement;
+    if (!root || !(active instanceof HTMLElement) || root.contains(active)) return;
+    if (root.closest("form")?.contains(active)) root.focus({ preventScroll: true });
+  }, []);
 
   const reactionEmoji = card.emoji ? (emojiFor(card.emoji) ?? `:${card.emoji}:`) : "";
 
   return (
-    <div data-fork-slack-card={card.kind} className="flex min-w-0 flex-col">
+    <div
+      ref={rootRef}
+      tabIndex={-1}
+      data-fork-slack-card={card.kind}
+      className="flex min-w-0 flex-col outline-none"
+    >
       <div className="flex h-10 items-center gap-2 border-border/70 border-b px-4">
         <SlackLogo className="size-3.5 shrink-0" />
         <span className="truncate font-semibold text-sm text-foreground">{card.target}</span>
