@@ -29,6 +29,8 @@ interface PendingUserInputPanelProps {
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
   onChangeCustomAnswer?: (questionId: string, value: string) => void;
+  /** Stops the agent's turn; the Slack card offers it because it hides the composer's Stop. */
+  onStop?: (() => void) | undefined;
 }
 
 export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserInputPanel({
@@ -43,6 +45,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   onAdvance,
   onDismiss,
   onChangeCustomAnswer,
+  onStop,
 }: PendingUserInputPanelProps) {
   if (pendingUserInputs.length === 0) return null;
   const activePrompt = pendingUserInputs[0];
@@ -62,6 +65,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       onAdvance={onAdvance}
       onDismiss={onDismiss}
       onChangeCustomAnswer={onChangeCustomAnswer}
+      onStop={onStop}
     />
   );
 });
@@ -78,6 +82,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onAdvance,
   onDismiss,
   onChangeCustomAnswer,
+  onStop,
 }: {
   prompt: PendingUserInput;
   cwd: string | undefined;
@@ -90,6 +95,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
   onChangeCustomAnswer: ((questionId: string, value: string) => void) | undefined;
+  onStop: (() => void) | undefined;
 }) {
   const gt = useGT();
   // Message-mode requests remain answerable after their provider turn ends.
@@ -209,6 +215,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         shortcutsEnabled={!responseDisabled && !backgroundThread}
         onDraftChange={(value) => onChangeCustomAnswer?.(questionId, value)}
         onApprove={() => choose(approveOption)}
+        onStop={onStop}
         onCancel={() => {
           // Cleared first, so the draft is dropped instead of set aside into the thread composer.
           onChangeCustomAnswer?.(questionId, "");

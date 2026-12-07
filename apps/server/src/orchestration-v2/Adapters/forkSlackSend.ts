@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - reads a small file the user's hook writes, inside a sync permission callback.
 // Fork: Slack actions an agent takes as the user (messages, reactions) open a Slack-like
-// card instead of a JSON approval row. A message is edited in the composer and what the
+// card instead of a JSON approval row. A message is edited in the card and what the
 // user submits is what gets sent; "Don't send" / "Don't react" or dismissing cancels.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

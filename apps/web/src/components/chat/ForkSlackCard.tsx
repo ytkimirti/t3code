@@ -3,7 +3,7 @@
 /* oxlint-disable react/no-array-index-key -- rendered text segments have no identity beyond their position. */
 import type { ForkSlackCard as ForkSlackCardData } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, PencilIcon, SendHorizontalIcon } from "lucide-react";
+import { MessagesSquareIcon, PencilIcon, SendHorizontalIcon, SquareIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { isInSideChatPane } from "~/lib/sideChatPane";
@@ -325,6 +325,7 @@ export interface ForkSlackApprovalProps {
   onDraftChange: (value: string) => void;
   onApprove: () => void;
   onCancel: () => void;
+  onStop: (() => void) | undefined;
 }
 
 /**
@@ -333,10 +334,13 @@ export interface ForkSlackApprovalProps {
  * Send submits the composer form, so a message goes out through the normal answer path.
  */
 export function ForkSlackApproval(props: ForkSlackApprovalProps) {
-  const { card, draft, disabled } = props;
+  const { card, draft } = props;
   const gt = useGT();
   const isMessage = card.kind === "message";
   const [editing, setEditing] = useState(false);
+  // A choice is answered a moment later; an edit in between would replace it with the draft.
+  const [settled, setSettled] = useState(false);
+  const disabled = props.disabled || settled;
   const sendButtonRef = useRef<HTMLButtonElement>(null);
   const canSend = isMessage ? draft.trim().length > 0 && !disabled : !disabled;
   const modKey = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
@@ -347,8 +351,14 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
       const button = sendButtonRef.current;
       button?.form?.requestSubmit(button);
     } else {
+      setSettled(true);
       props.onApprove();
     }
+  };
+  const cancel = () => {
+    setSettled(true);
+    setEditing(false);
+    props.onCancel();
   };
   const onShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat) return;
@@ -444,23 +454,31 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
       </div>
 
       <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 border-border/70 border-t px-4 py-2">
+        {props.onStop ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            title={gt`Stop the agent`}
+            onClick={props.onStop}
+          >
+            <SquareIcon className="fill-current" />
+            {gt({ context: "verb, stops the agent" })`Stop`}
+          </Button>
+        ) : null}
         <p className="min-w-0 flex-1 text-2xs text-muted-foreground">
           {isMessage
             ? editing
               ? gt`Enter or Esc to finish editing, Shift+Enter for a new line`
-              : gt`Sends as you. Click the message or press E to edit it.`
+              : props.shortcutsEnabled
+                ? gt`Sends as you. Click the message or press E to edit it.`
+                : gt`Sends as you. Click the message to edit it.`
             : card.kind === "reaction_add"
               ? gt`Reacts as you.`
               : gt`Removes your reaction.`}
         </p>
         <div className="ms-auto flex items-center gap-1.5">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={disabled}
-            onClick={props.onCancel}
-          >
+          <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={cancel}>
             {isMessage ? gt`Don't send` : gt`Don't react`}
           </Button>
           <Button
@@ -468,7 +486,7 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
             type={isMessage ? "submit" : "button"}
             size="sm"
             disabled={!canSend}
-            onClick={isMessage ? undefined : props.onApprove}
+            onClick={isMessage ? undefined : approve}
           >
             {isMessage ? (
               <>
@@ -483,9 +501,11 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
             ) : (
               gt`Remove reaction`
             )}
-            <kbd className="-me-1 rounded bg-primary-foreground/15 px-1 font-medium font-sans text-primary-foreground/80 text-xs">
-              {modKey}↵
-            </kbd>
+            {props.shortcutsEnabled ? (
+              <kbd className="-me-1 rounded bg-primary-foreground/15 px-1 font-medium font-sans text-primary-foreground/80 text-xs">
+                {modKey}↵
+              </kbd>
+            ) : null}
           </Button>
         </div>
       </div>
@@ -555,7 +575,7 @@ function DraftMessage(props: {
           onChange={(event) => props.onDraftChange(event.target.value)}
           onBlur={() => props.onEditingChange(false)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();
               props.onEditingChange(false);

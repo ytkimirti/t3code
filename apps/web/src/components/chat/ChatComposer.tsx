@@ -2975,7 +2975,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       )
     : bannerItems;
 
+  // The Slack card hides the editor: stray keys, pastes and mentions must not change its message unseen.
   const canInsertComposerText =
+    !forkSlackCardActive &&
     !activePendingIsResponding &&
     !isChoiceOnlyPendingQuestion &&
     (pendingUserInputs.length === 0 || Boolean(activePendingProgress?.activeQuestion)) &&
@@ -3070,7 +3072,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       activePendingProgress,
       activePendingIsResponding,
       pendingUserInputs,
-      supportsQuestionAttachments,
+      supportsQuestionAttachments: supportsQuestionAttachments && !forkSlackCardActive,
       isLiteralPendingAnswer,
       projectSelectionRequired,
       questionAttachmentTarget,
@@ -3947,6 +3949,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onToggleOption={onSelectActivePendingUserInputOption}
       onAdvance={onAdvanceActivePendingUserInput}
       onDismiss={onDismissActivePendingUserInput}
+      onStop={canInterrupt && canOperateThread ? handleInterruptPrimaryActionStable : undefined}
       onChangeCustomAnswer={(questionId, value) =>
         onChangeActivePendingUserInputCustomAnswer(
           questionId,
