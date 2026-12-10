@@ -166,6 +166,80 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Upstream's CI never sees the fork's patches, so nothing else tests them. A
+  # release ships only when the tests of every file the fork changed pass:
+  # changed test files, and the tests beside changed source files.
+  tests:
+    name: Test fork patches
+    needs: sync
+    if: needs.sync.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - run: git fetch --quiet --filter=blob:none --no-tags https://github.com/pingdotgg/t3code.git "+refs/tags/${{ needs.sync.outputs.upstream }}:refs/upstream-tags/${{ needs.sync.outputs.upstream }}"
+
+      - uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: false
+
+      - run: vp install --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+
+      - run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
+
+      - run: vp run --filter @t3tools/desktop ensure:electron
+
+      - name: Install Chromium for web browser tests
+        run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+
+      - name: Test
+        env:
+          BASE: refs/upstream-tags/${{ needs.sync.outputs.upstream }}
+        run: |
+          set -euo pipefail
+          declare -A files_by_root
+          while IFS= read -r f; do
+            case "$f" in apps/web/* | apps/server/* | apps/desktop/* | packages/*) ;; *) continue ;; esac
+            root=$(cut -d/ -f1-2 <<< "$f")
+            candidates=()
+            if [[ "$f" =~ \.test\.[cm]?[jt]sx?$ ]]; then
+              candidates=("$f")
+            elif [[ "$f" =~ ^(.*)\.(ts|tsx)$ ]]; then
+              stem=${BASH_REMATCH[1]}
+              candidates=("$stem.test.ts" "$stem.test.tsx" "$stem.browser.test.ts" "$stem.browser.test.tsx")
+            fi
+            for c in "${candidates[@]}"; do
+              if [[ -f "$c" ]]; then files_by_root[$root]+="${c#"$root"/}"$'\n'; fi
+            done
+          done < <(git diff --name-only --diff-filter=AMR "$BASE" HEAD)
+
+          status=0
+          for root in "${!files_by_root[@]}"; do
+            mapfile -t tests < <(printf '%s' "${files_by_root[$root]}" | sort -u)
+            echo "::group::$root (${#tests[@]} files)"
+            printf '  %s\n' "${tests[@]}"
+            args=(test run --passWithNoTests)
+            if [[ "$root" == apps/web ]]; then args+=(--project unit --project browser); fi
+            # A browser test session that misses its start-up timeout is load, not a failure: retry once.
+            if ! (cd "$root" && vp "${args[@]}" "${tests[@]}") && ! (cd "$root" && vp "${args[@]}" "${tests[@]}"); then
+              echo "::error::Fork patch tests failed in $root"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $status
+
   # Upstream's per-platform packaging, unsigned. Resolved from yusuf when the
   # run starts, so a merge that changes its inputs fails here first.
   mac:
@@ -279,7 +353,7 @@ jobs:
 
   release:
     name: Publish release
-    needs: [sync, sign, linux]
+    needs: [sync, tests, sign, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
