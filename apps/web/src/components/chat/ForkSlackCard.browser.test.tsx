@@ -76,6 +76,18 @@ it("ignores keys typed as the card opens, then E edits and Ctrl+Enter sends", as
   await expect.element(screen.getByText("(edited)")).toBeVisible();
 });
 
+it("clicking Send submits the message, then locks", async () => {
+  using _timers = fakeTimers();
+  const onSubmit = vi.fn();
+  await using screen = await render(<Harness onSubmit={onSubmit} />);
+
+  await act(() => vi.advanceTimersByTime(1500));
+  await screen.getByRole("button", { name: /Send/ }).click();
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+  expect(onSubmit).toHaveBeenCalledWith("Agent draft");
+  await expect.element(screen.getByRole("button", { name: /Send/ })).toBeDisabled();
+});
+
 it("ignores clicks as the card opens, and locks after Don't send until it is answered", async () => {
   using _timers = fakeTimers();
   const onCancel = vi.fn();

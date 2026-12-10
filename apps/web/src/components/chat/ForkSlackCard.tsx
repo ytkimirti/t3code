@@ -551,8 +551,12 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
             type={isMessage ? "submit" : "button"}
             size="sm"
             disabled={!canSend}
-            // A message goes out through the form's submit; the click only locks the card.
-            onClick={isMessage ? () => setChoice("chosen") : approve}
+            // The lock disables this button, and a disabled button no longer submits its form
+            // once the click ends. So the click submits right away, before the lock renders.
+            onClick={(event) => {
+              event.preventDefault();
+              approve();
+            }}
           >
             {isMessage ? (
               <>
