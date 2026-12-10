@@ -1,9 +1,11 @@
 import { AppWindowIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { useState } from "react";
 
 import {
   FORK_WEB_APP_PATH,
+  forkWebAppIconCandidates,
   forkWebAppOrigin,
   forkWebAppToggleLabel,
   useForkWebAppBadge,
@@ -34,7 +36,7 @@ export function ForkWebAppSidebarItem() {
             }}
             size="icon"
           >
-            <AppWindowIcon />
+            <ForkWebAppIcon key={config.url} url={config.url} />
           </SidebarMenuButton>
         }
         label={`${label} (${forkWebAppToggleLabel(navigator.platform)})`}
@@ -46,5 +48,20 @@ export function ForkWebAppSidebarItem() {
         </span>
       ) : null}
     </SidebarMenuItem>
+  );
+}
+
+/** The page's own icon, trying each candidate in turn; the generic window icon when none loads. */
+function ForkWebAppIcon({ url }: { url: string }) {
+  const [failed, setFailed] = useState(0);
+  const src = forkWebAppIconCandidates(url)[failed];
+  if (src === undefined) return <AppWindowIcon />;
+  return (
+    <img
+      alt=""
+      className="size-4 shrink-0 rounded-sm object-cover"
+      onError={() => setFailed((count) => count + 1)}
+      src={src}
+    />
   );
 }

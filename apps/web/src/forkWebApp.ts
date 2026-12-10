@@ -30,6 +30,21 @@ export function forkWebAppOrigin(url: string): string | null {
   }
 }
 
+/**
+ * Icon URLs to try for the page, best first: an apple-touch-icon beside the page and at the
+ * origin (square, large), then the origin's favicon. Empty when the URL is not usable.
+ */
+export function forkWebAppIconCandidates(url: string): string[] {
+  if (forkWebAppOrigin(url) === null) return [];
+  const base = url.trim();
+  const candidates = [
+    new URL("apple-touch-icon.png", base).href,
+    new URL("/apple-touch-icon.png", base).href,
+    new URL("/favicon.ico", base).href,
+  ];
+  return [...new Set(candidates)];
+}
+
 type State = { slot: HTMLElement | null; badge: number };
 let state: State = { slot: null, badge: 0 };
 const listeners = new Set<() => void>();

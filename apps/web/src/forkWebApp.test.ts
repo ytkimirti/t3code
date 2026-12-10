@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { forkWebAppOrigin, isForkWebAppToggle, readForwardedKey } from "./forkWebApp";
+import {
+  forkWebAppIconCandidates,
+  forkWebAppOrigin,
+  isForkWebAppToggle,
+  readForwardedKey,
+} from "./forkWebApp";
 
 describe("forkWebAppOrigin", () => {
   it("frames only https addresses", () => {
@@ -64,5 +69,27 @@ describe("isForkWebAppToggle", () => {
     expect(isForkWebAppToggle({ ...press({ metaKey: true }), code: "KeyU" }, "MacIntel")).toBe(
       false,
     );
+  });
+});
+
+describe("forkWebAppIconCandidates", () => {
+  it("tries the icon beside the page, then the origin's icons", () => {
+    expect(forkWebAppIconCandidates(" https://host.ts.net/app/ ")).toEqual([
+      "https://host.ts.net/app/apple-touch-icon.png",
+      "https://host.ts.net/apple-touch-icon.png",
+      "https://host.ts.net/favicon.ico",
+    ]);
+  });
+
+  it("drops duplicates for a page at the root", () => {
+    expect(forkWebAppIconCandidates("https://host.ts.net")).toEqual([
+      "https://host.ts.net/apple-touch-icon.png",
+      "https://host.ts.net/favicon.ico",
+    ]);
+  });
+
+  it("has none for an unusable URL", () => {
+    expect(forkWebAppIconCandidates("http://host.ts.net/")).toEqual([]);
+    expect(forkWebAppIconCandidates("")).toEqual([]);
   });
 });
