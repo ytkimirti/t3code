@@ -73,11 +73,10 @@ describe("isForkWebAppToggle", () => {
 });
 
 describe("forkWebAppIconCandidates", () => {
-  it("tries the icon beside the page, then the origin's icons", () => {
+  it("tries only the icons in the page's folder", () => {
     expect(forkWebAppIconCandidates(" https://host.ts.net/app/ ")).toEqual([
       "https://host.ts.net/app/apple-touch-icon.png",
-      "https://host.ts.net/apple-touch-icon.png",
-      "https://host.ts.net/favicon.ico",
+      "https://host.ts.net/app/favicon.ico",
     ]);
   });
 
@@ -90,7 +89,7 @@ describe("forkWebAppIconCandidates", () => {
     );
   });
 
-  it("drops duplicates for a page at the root", () => {
+  it("uses the root for a page at the root", () => {
     expect(forkWebAppIconCandidates("https://host.ts.net")).toEqual([
       "https://host.ts.net/apple-touch-icon.png",
       "https://host.ts.net/favicon.ico",

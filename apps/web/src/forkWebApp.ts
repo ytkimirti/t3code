@@ -31,8 +31,9 @@ export function forkWebAppOrigin(url: string): string | null {
 }
 
 /**
- * Icon URLs to try for the page, best first: an apple-touch-icon beside the page and at the
- * origin (square, large), then the origin's favicon. Empty when the URL is not usable.
+ * Icon URLs to try for the page, best first: the apple-touch-icon (square, large), then the
+ * favicon, both in the page's folder only, since a host can serve other apps at its root.
+ * Empty when the URL is not usable.
  */
 export function forkWebAppIconCandidates(url: string): string[] {
   if (forkWebAppOrigin(url) === null) return [];
@@ -43,12 +44,7 @@ export function forkWebAppIconCandidates(url: string): string[] {
   if (!base.pathname.endsWith("/") && !base.pathname.split("/").at(-1)?.includes(".")) {
     base.pathname += "/";
   }
-  const candidates = [
-    new URL("apple-touch-icon.png", base).href,
-    new URL("/apple-touch-icon.png", base).href,
-    new URL("/favicon.ico", base).href,
-  ];
-  return [...new Set(candidates)];
+  return [new URL("apple-touch-icon.png", base).href, new URL("favicon.ico", base).href];
 }
 
 type State = { slot: HTMLElement | null; badge: number };
