@@ -81,6 +81,15 @@ describe("forkWebAppIconCandidates", () => {
     ]);
   });
 
+  it("treats a page path without a trailing slash as its folder", () => {
+    expect(forkWebAppIconCandidates("https://host.ts.net/app?x=1#y")[0]).toBe(
+      "https://host.ts.net/app/apple-touch-icon.png",
+    );
+    expect(forkWebAppIconCandidates("https://host.ts.net/app/index.html")[0]).toBe(
+      "https://host.ts.net/app/apple-touch-icon.png",
+    );
+  });
+
   it("drops duplicates for a page at the root", () => {
     expect(forkWebAppIconCandidates("https://host.ts.net")).toEqual([
       "https://host.ts.net/apple-touch-icon.png",

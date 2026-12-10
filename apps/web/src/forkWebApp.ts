@@ -36,7 +36,13 @@ export function forkWebAppOrigin(url: string): string | null {
  */
 export function forkWebAppIconCandidates(url: string): string[] {
   if (forkWebAppOrigin(url) === null) return [];
-  const base = url.trim();
+  const base = new URL(url.trim());
+  base.search = "";
+  base.hash = "";
+  // A last segment without an extension is a folder the page serves from ("/app" is "/app/").
+  if (!base.pathname.endsWith("/") && !base.pathname.split("/").at(-1)?.includes(".")) {
+    base.pathname += "/";
+  }
   const candidates = [
     new URL("apple-touch-icon.png", base).href,
     new URL("/apple-touch-icon.png", base).href,

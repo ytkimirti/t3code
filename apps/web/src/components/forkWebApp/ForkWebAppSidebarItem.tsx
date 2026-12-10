@@ -51,17 +51,23 @@ export function ForkWebAppSidebarItem() {
   );
 }
 
-/** The page's own icon, trying each candidate in turn; the generic window icon when none loads. */
+/** The page's own icon, trying each candidate in turn; the generic window icon until one loads. */
 function ForkWebAppIcon({ url }: { url: string }) {
   const [failed, setFailed] = useState(0);
+  const [loaded, setLoaded] = useState(false);
   const src = forkWebAppIconCandidates(url)[failed];
-  if (src === undefined) return <AppWindowIcon />;
   return (
-    <img
-      alt=""
-      className="size-4 shrink-0 rounded-sm object-cover"
-      onError={() => setFailed((count) => count + 1)}
-      src={src}
-    />
+    <>
+      {loaded ? null : <AppWindowIcon />}
+      {src === undefined ? null : (
+        <img
+          alt=""
+          className={loaded ? "size-4 shrink-0 rounded-sm object-contain" : "hidden"}
+          onError={() => setFailed((count) => count + 1)}
+          onLoad={() => setLoaded(true)}
+          src={src}
+        />
+      )}
+    </>
   );
 }
