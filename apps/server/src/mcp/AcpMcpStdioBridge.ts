@@ -84,6 +84,7 @@ export interface McpToolSessionOptions {
   readonly endpoint: string;
   readonly authorization: string;
   readonly clientName: string;
+  readonly toolExposure?: McpToolExposureMode | undefined;
   readonly fetchImplementation?: (url: string, init?: RequestInit) => Promise<Response>;
 }
 
@@ -110,6 +111,9 @@ export const mcpToolSession = (
   const headers = () => ({
     accept: "application/json, text/event-stream",
     authorization: options.authorization,
+    ...(options.toolExposure === undefined
+      ? {}
+      : { [MCP_TOOL_EXPOSURE_HEADER]: options.toolExposure }),
     ...(sessionId === null ? {} : { "mcp-session-id": sessionId }),
     ...(protocolVersion === null ? {} : { "mcp-protocol-version": protocolVersion }),
   });
@@ -204,7 +208,12 @@ function callAcpMcpTool(options: {
   readonly tool: string;
   readonly arguments: Readonly<Record<string, unknown>>;
 }): Effect.Effect<unknown, AcpMcpBridgeError> {
-  return mcpToolSession({ ...options, clientName: "t3-code-acp-cli" }).pipe(
+  return mcpToolSession({
+    ...options,
+    clientName: "t3-code-acp-cli",
+    // One-shot callers cannot pick up the refreshed tool list. Return schemas in the search result.
+    toolExposure: options.tool === "tool_search" ? "deferred-proxy" : undefined,
+  }).pipe(
     Effect.flatMap((session) => session.call(options.tool, options.arguments)),
     Effect.scoped,
   );

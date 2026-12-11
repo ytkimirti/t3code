@@ -94,6 +94,7 @@ describe("AcpMcpStdioBridge", () => {
       T3_ACP_MCP_AUTHORIZATION: "Bearer bridge-test",
     };
     const calls: Array<unknown> = [];
+    const exposure: Array<string | null> = [];
     using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
       if (init?.method === "DELETE") return new Response(null, { status: 204 });
       const message = JSON.parse(String(init?.body)) as {
@@ -104,7 +105,10 @@ describe("AcpMcpStdioBridge", () => {
       if (message.method === "notifications/initialized") {
         return new Response(null, { status: 202 });
       }
-      if (message.method === "tools/call") calls.push(message.params);
+      if (message.method === "tools/call") {
+        calls.push(message.params);
+        exposure.push(new Headers(init?.headers).get("t3-tool-exposure"));
+      }
       return Response.json({
         jsonrpc: "2.0",
         id: message.id,
@@ -121,8 +125,11 @@ describe("AcpMcpStdioBridge", () => {
 
     await runAcpMcpCliFastPath("acp-mcp-call", ["delegate_task", "-"]);
 
+    await runAcpMcpCliFastPath("acp-mcp-call", ["tool_search", '{"query":"delegate_task"}']);
+    expect(exposure).toEqual([null, "deferred-proxy"]);
     expect(calls).toEqual([
       { name: "delegate_task", arguments: { task: 'say "hi"', mode: "async" } },
+      { name: "tool_search", arguments: { query: "delegate_task" } },
     ]);
   });
 
