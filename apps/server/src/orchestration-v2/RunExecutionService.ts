@@ -57,6 +57,7 @@ import {
   makeProviderFailure,
   makeProviderFailureTurnItem,
 } from "@t3tools/provider-core/server/failure";
+import { forkCheckpointsEnabled } from "./forkCheckpoints.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
@@ -1098,7 +1099,7 @@ export const layer: Layer.Layer<
       input: RunBaselineInput,
     ) {
       // Side chats share the parent's worktree; a snapshot would capture the parent's edits.
-      if (input.appThread.lineage.sideChat === true) return;
+      if (input.appThread.lineage.sideChat === true || !forkCheckpointsEnabled()) return;
       yield* checkpointService
         .captureBaseline({
           scope: input.checkpointScope,

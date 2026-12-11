@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 
 import * as CheckpointService from "./CheckpointService.ts";
 import * as EventSink from "./EventSink.ts";
+import { forkCheckpointsEnabled } from "./forkCheckpoints.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
@@ -77,8 +78,8 @@ export const layer: Layer.Layer<
       const context = yield* projections.getCheckpointCaptureContext(input.threadId, input, {
         preservedCheckpoints: "baselines",
       });
-      const { run, rootNode, scope, providerThread, preservedCheckpointOrdinals, sideChat } =
-        context;
+      const { run, rootNode, scope, providerThread, preservedCheckpointOrdinals } = context;
+      const sideChat = context.sideChat || !forkCheckpointsEnabled();
       // Runs settle before capture; `waiting` is a run persisted before captures ran after settling.
       const settled =
         run?.status === "completed" || run?.status === "interrupted" || run?.status === "cancelled";
