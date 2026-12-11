@@ -89,6 +89,7 @@ import {
   type RememberedTimelinePosition,
   rememberTimelinePosition,
 } from "./timelineScrollAnchoring";
+import { ForkRewindPicker } from "./ForkRewindPicker";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
@@ -330,6 +331,9 @@ interface MessagesTimelineProps {
   supportsConversationRollback: boolean;
   threadStartCheckpointAvailable?: boolean;
   availableRevertTurnCounts?: ReadonlyMap<RunId | null, number> | undefined;
+  onQuickRewind?:
+    | ((turnCount: number, messageId: MessageId, restoreFiles: false) => void)
+    | undefined;
   onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;
   onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   onSendAppMessage?: (text: string) => Promise<void>;
@@ -444,6 +448,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   supportsConversationRollback,
   threadStartCheckpointAvailable = false,
   availableRevertTurnCounts,
+  onQuickRewind,
   onRevertToTurnCount,
   onUseArtifactTemplate = NOOP_USE_ARTIFACT_TEMPLATE,
   onSendAppMessage,
@@ -1705,6 +1710,19 @@ const ConversationTimeline = memo(function ConversationTimeline({
   return (
     <TooltipProvider>
       {activityAnnouncer}
+      {onQuickRewind &&
+      canOperateThread &&
+      supportsConversationRollback &&
+      !isWorking &&
+      !isRevertingCheckpoint ? (
+        <ForkRewindPicker
+          key={listIdentityKey}
+          rows={rows}
+          onRewind={onQuickRewind}
+          history={historyControls}
+          timestampFormat={timestampFormat}
+        />
+      ) : null}
       <MarkdownFindContext value={findActive}>
         <TimelineRowActivityCtx value={activityState}>
           <TooltipScrollDismissArea

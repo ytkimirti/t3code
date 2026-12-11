@@ -16,6 +16,7 @@ import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
 const SNAP_SHOT_EVENT_TYPES = new Set([
   "requested",
+  "cancelled",
   "started",
   "ready",
   "failed",

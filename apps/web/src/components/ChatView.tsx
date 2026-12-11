@@ -4071,6 +4071,16 @@ export default function ChatView(props: ChatViewProps) {
                   threadStartCheckpointAvailable={threadStartCheckpointAvailable}
                   availableRevertTurnCounts={availableRevertTurnCounts}
                   onRevertToTurnCount={onRevertTimelineTurnStable}
+                  onQuickRewind={
+                    !backgroundThread &&
+                    !embedded &&
+                    displayedTimelineKey === routeThreadKey &&
+                    !queuedRunEdit.isEditing &&
+                    pendingUserInputs.length === 0 &&
+                    !isSendBusy
+                      ? onConfirmRevertStable
+                      : undefined
+                  }
                   onUseArtifactTemplate={insertArtifactTemplateStable}
                   onSendAppMessage={sendAppMessageStable}
                   isRevertingCheckpoint={isRevertingCheckpoint}

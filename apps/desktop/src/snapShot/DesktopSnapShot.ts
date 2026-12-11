@@ -45,7 +45,11 @@ import * as DesktopWindow from "../window/DesktopWindow.ts";
 import { startGlobalShiftShortcutProcess } from "./GlobalShiftShortcutProcess.ts";
 import { startMacModifierPairShortcutProcess } from "./MacModifierPairShortcutProcess.ts";
 import { activeWindow, type ActiveWindow } from "./ActiveWindow.ts";
-import { captureMacWindowSnapshot, type MacSnapShotSource } from "./MacSnapShot.ts";
+import {
+  captureMacSelection,
+  captureMacWindowSnapshot,
+  type MacSnapShotSource,
+} from "./MacSnapShot.ts";
 import type { LinuxCaptureFeedback, LinuxWindowMetadata } from "./LinuxSnapShot.ts";
 import { niriSocketPath } from "./NiriSnapShot.ts";
 import { CaptureShortcutConfig, niriCaptureConfigPath } from "./CaptureShortcutConfig.ts";
@@ -490,14 +494,30 @@ async function captureSource({
   {
     const revealPreparation =
       platform === "win32" ? prepareReveal().catch(() => undefined) : Promise.resolve();
-    if (mode === "direct") {
+    // Fork: Karabiner sends this chord for a selection. Never read the rest of the window.
+    const shortcut = settings.snapShotShortcut;
+    const selectRegion =
+      platform === "darwin" &&
+      !isModifierPairShortcut(shortcut) &&
+      shortcut.key.toLowerCase() === "s" &&
+      !shortcut.ctrlKey &&
+      shortcut.altKey &&
+      shortcut.shiftKey &&
+      (shortcut.metaKey || shortcut.modKey);
+    if (mode === "direct" && !selectRegion) {
       active = await activeWindow(platform);
     }
 
     let source: MacSnapShotSource | RegionSnapShotSource | Electron.DesktopCapturerSource;
     let png: Buffer;
     let imageTempReady = false;
-    if (platform === "darwin") {
+    if (selectRegion) {
+      const selection = await captureMacSelection(imageTempPath);
+      if (selection === null) return null;
+      source = { name: "Screen selection" };
+      png = selection;
+      imageTempReady = true;
+    } else if (platform === "darwin") {
       if (!active) {
         throw new DesktopSnapShotError({ operation: "window-unavailable", captureId });
       }
@@ -586,7 +606,7 @@ async function captureSource({
       });
     }
     const animationStarted =
-      linuxFeedback?.animationStarted ??
+      (selectRegion ? false : linuxFeedback?.animationStarted) ??
       (await showCaptureFeedback(
         transition,
         flash,
@@ -954,6 +974,11 @@ export const make = Effect.gen(function* () {
           }),
         catch: (cause) => captureFailure(cause, id),
       });
+      if (!snapshot) {
+        yield* discardCapture(id);
+        yield* emit({ type: "cancelled", id: id as DesktopSnapShotId });
+        return null;
+      }
       const capturedAt = yield* DateTime.now.pipe(Effect.map(DateTime.formatIso));
       if (snapshot.linuxActivationFailure) {
         yield* Effect.logWarning(
@@ -971,7 +996,7 @@ export const make = Effect.gen(function* () {
   });
 
   const persistCapture = Effect.fn("desktop.snapShot.persistCapture")(function* (
-    capture: Effect.Success<ReturnType<typeof prepareCapture>>,
+    capture: NonNullable<Effect.Success<ReturnType<typeof prepareCapture>>>,
   ) {
     const { id, capturedAt, source, active, linuxWindow, contextPromise, png, imageTempReady } =
       capture;
@@ -1037,7 +1062,7 @@ export const make = Effect.gen(function* () {
       ),
       snapshotMutex.withPermitsIfAvailable(1),
     );
-    if (Option.isNone(prepared)) return;
+    if (Option.isNone(prepared) || prepared.value === null) return;
     const capture = prepared.value;
     yield* persistCapture(capture).pipe(
       Effect.tap(() =>

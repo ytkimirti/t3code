@@ -474,6 +474,10 @@ export function SnapShotCoordinator() {
         case "ready":
           void drain();
           return;
+        case "cancelled":
+          captureTargetsRef.current.delete(event.id);
+          questionPinsRef.current.delete(event.id);
+          return;
         case "failed": {
           if (event.id) {
             captureTargetsRef.current.delete(event.id);

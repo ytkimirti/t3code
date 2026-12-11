@@ -188,7 +188,11 @@ vi.mock("./RegionSnapShot.ts", async (original) => ({
 vi.mock("./WindowsCaptureFeedback.ts", () => ({
   showWindowsCaptureOverlay: (window: Electron.BaseWindow) => window.showInactive(),
 }));
-vi.mock("./MacSnapShot.ts", () => ({ captureMacWindowSnapshot: macCaptureMock }));
+const selectionMock = vi.hoisted(() => vi.fn<() => Promise<Buffer | null>>());
+vi.mock("./MacSnapShot.ts", () => ({
+  captureMacWindowSnapshot: macCaptureMock,
+  captureMacSelection: selectionMock,
+}));
 vi.mock("./LinuxSnapShot.ts", () => ({
   captureLinuxWindow: linuxCaptureMock,
   getLinuxCaptureSupport: async () => ({
@@ -571,6 +575,7 @@ function concurrentCaptureFixture(platform: NodeJS.Platform, animations: boolean
   const metadata = new Map<string, string>();
   const readyIds: string[] = [];
   const requestedIds: string[] = [];
+  const cancelledIds: string[] = [];
   const bounds = { x: 10, y: 20, width: 800, height: 600 };
   const takeSnapshot = async () => {
     const index = state.snapshots++;
@@ -681,6 +686,10 @@ function concurrentCaptureFixture(platform: NodeJS.Platform, animations: boolean
         dispatchMenuAction: () => Effect.void,
         dispatchSnapShotEvent: (event: DesktopSnapShotEvent) => {
           switch (event.type) {
+            case "cancelled":
+              return Effect.sync(() => {
+                cancelledIds.push(event.id);
+              });
             case "requested":
               return Effect.sync(() => {
                 requestedIds.push(event.id);
@@ -703,7 +712,9 @@ function concurrentCaptureFixture(platform: NodeJS.Platform, animations: boolean
     second: second!,
     state,
     readyIds,
+    metadata,
     requestedIds,
+    cancelledIds,
     layer,
     settings: {
       ...DEFAULT_CLIENT_SETTINGS,
@@ -1555,3 +1566,39 @@ it.effect.each([false])(
     );
   },
 );
+
+it.effect("only publishes the selected region, without any surrounding window context", () => {
+  const fixture = concurrentCaptureFixture("darwin", false);
+  selectionMock.mockResolvedValueOnce(null).mockResolvedValueOnce(Buffer.from("selection"));
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const service = yield* DesktopSnapShot.make;
+      yield* service.configure({
+        ...fixture.settings,
+        snapShotShortcut: {
+          ...fixture.settings.snapShotShortcut,
+          key: "s",
+          ctrlKey: false,
+          altKey: true,
+          modKey: true,
+        },
+      });
+      yield* Effect.promise(fixture.trigger);
+      assert.lengthOf(fixture.requestedIds, 1);
+      assert.deepEqual(fixture.cancelledIds, fixture.requestedIds);
+      assert.isEmpty(fixture.readyIds);
+      assert.equal(fixture.state.handoffs, 0);
+      yield* TestClock.adjust("2 seconds");
+      yield* Effect.promise(fixture.trigger);
+      assert.deepEqual(fixture.readyIds, fixture.requestedIds.slice(1));
+      assert.equal(fixture.state.handoffs, 1);
+      assert.equal(fixture.state.snapshots, 0);
+      const [json] = fixture.metadata.values();
+      const item = yield* decodePendingMetadata(json!);
+      assert.equal(item.sizeBytes, 9);
+      assert.equal(item.source.windowTitle, "Screen selection");
+      assert.isUndefined(item.source.accessibleText);
+      assert.isUndefined(item.source.accessibility);
+    }),
+  ).pipe(Effect.provide(fixture.layer), Effect.ensuring(Effect.sync(fixture.reset)));
+});

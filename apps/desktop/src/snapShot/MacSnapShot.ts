@@ -68,3 +68,27 @@ export async function captureMacWindowSnapshot(
     png,
   };
 }
+
+// The interactive picker can span apps. Only the selected pixels belong in the attachment.
+export async function captureMacSelection(outputPath: string): Promise<Buffer | null> {
+  const selected = await new Promise<boolean>((resolve, reject) => {
+    NodeChildProcess.execFile(
+      MAC_SCREEN_CAPTURE_PATH,
+      ["-i", "-s", "-x", "-t", "png", outputPath],
+      (error, _stdout, stderr) => {
+        if (!error) resolve(true);
+        else if (error.code === 1 && !stderr.trim()) resolve(false);
+        else reject(error);
+      },
+    );
+  });
+  if (!selected) return null;
+  const png = await NodeFSP.readFile(outputPath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (png && !png.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
+    throw new Error("macOS returned an invalid selection.");
+  }
+  return png;
+}

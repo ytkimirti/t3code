@@ -311,6 +311,8 @@ it("opens Edit on the first destination prompt and only offers a conversation re
         {...props}
         timelineEntries={entries}
         supportsConversationRollback
+        canOperateThread
+        onQuickRewind={onConfirm}
         availableRevertTurnCounts={new Map(runs.map((id, index) => [id, index + 1]))}
         onRevertToTurnCount={(turnCount, messageId) =>
           openRevertConfirm(props.routeThreadKey, { turnCount, messageId })
@@ -328,8 +330,23 @@ it("opens Edit on the first destination prompt and only offers a conversation re
   );
   const edits = screen.getByRole("button", { name: "Edit from here" });
   await expect.element(edits.nth(1)).toBeEnabled();
+  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  try {
+    await userEvent.keyboard("{Control>}{Shift>}r{/Shift}{/Control}");
+    const picker = page.getByRole("dialog", { name: "Edit from here" });
+    await expect.element(picker).toBeVisible();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(1, MessageId.make("destination"), false);
+    await expect.element(picker).not.toBeInTheDocument();
+  } finally {
+    platform.mockRestore();
+  }
+  onConfirm.mockClear();
   await edits.first().click();
-  await expect.element(page.getByRole("button", { name: "Revert files too" })).toBeDisabled();
+  await expect.element(page.getByRole("alertdialog")).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Revert files too" }))
+    .not.toBeInTheDocument();
   await page.getByRole("button", { name: "Revert and keep changes" }).click();
   expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false);
 });
