@@ -11,7 +11,7 @@ const AGENT_FEEDBACK_INSTRUCTIONS = {
 
 /** Session-invariant; harnesses with a native system-prompt append can carry it once per session. */
 export const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_request_linking>
-After creating, taking over or pushing a PR, call link_pull_request (link_pull_requests for stacks) next. For PR waits use watch_pull_request, not polling; children never watch. Link issues you take on or file with link_issue. Read the relevant tool help before acting.
+After creating, taking over or pushing a PR, call link_pull_request (link_pull_requests for stacks) next, unless pull_request_create already linked it. For PR waits use watch_pull_request, not polling; children never watch. Link issues you take on or file with link_issue. Read the relevant tool help before acting.
 </pull_request_linking>`;
 
 /** Omit model and effort when the harness manages them dynamically. */
