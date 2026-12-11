@@ -36,6 +36,7 @@ describe("acpMcpContext", () => {
       undefined,
       undefined,
     );
+    expect(context.processEnvironment?.T3_ACP_MCP_HELP).toContain("acp-mcp-call");
     const bridged = context.servers.find((server) => server.name === "notes");
     expect(bridged).toMatchObject({
       command: "/usr/bin/t3",

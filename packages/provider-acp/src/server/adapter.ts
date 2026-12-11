@@ -144,6 +144,7 @@ import {
 } from "./sessionConfig.ts";
 import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
 import {
+  T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS,
   t3AcpPromptWithInstructions,
   type T3AcpInstructionState,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -1351,6 +1352,7 @@ export function acpMcpContext(
       T3_ACP_MCP_ENDPOINT: session.endpoint,
       T3_ACP_MCP_AUTHORIZATION: session.authorizationHeader,
       T3_ACP_MCP_NODE: self.command,
+      T3_ACP_MCP_HELP: T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS,
       ...(self.entrypoint === undefined ? {} : { T3_ACP_MCP_ENTRYPOINT: self.entrypoint }),
       ...(callLauncher === undefined ? {} : { T3_ACP_MCP_CALL: callLauncher }),
     },
