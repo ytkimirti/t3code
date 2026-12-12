@@ -25,7 +25,7 @@ export function createBrowserPcmCapture(
     readonly onDurationLimit: () => void;
     readonly onError: (message: string, code?: VoiceInputErrorCode) => void;
   },
-  prepare: (
+  prepare?: (
     options: VoiceTranscriptionOptions,
     canStream: () => boolean,
   ) => Promise<PreparedBrowserTranscription>,
@@ -66,7 +66,8 @@ export function createBrowserPcmCapture(
     get uri() {
       return recordingUri;
     },
-    prepareToRecordAsync: async () => {
+    prepareToRecordAsync: async (recordingSignal) => {
+      if (!prepare) signal = recordingSignal;
       const captureSignal = signal;
       if (!captureSignal) throw new Error(m(msg("Voice transcription is not prepared.")));
       captureSignal.throwIfAborted();
@@ -186,6 +187,7 @@ export function createBrowserPcmCapture(
     },
     transcriber: {
       prepare: async (options: VoiceTranscriptionOptions): Promise<PreparedVoiceTranscription> => {
+        if (!prepare) throw new Error(m(msg("Voice transcription is not prepared.")));
         signal = options.signal;
         let acceptingAudio = true;
         stopAcceptingAudio = () => {

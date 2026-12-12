@@ -9663,94 +9663,116 @@ describe("AcpAdapterV2", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
-  it.live("sends an image to an agent without image prompts as a file path", () =>
-    Effect.gen(function* () {
-      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const host = yield* ProviderHost.ProviderHost;
-      const selfInvocation = yield* resolveSelfInvocation();
-      const mockAgentPath = yield* bundledMockAgentPath;
-      const sent: Array<EffectAcpSchema.PromptRequest["prompt"]> = [];
-      const instanceId = ProviderInstanceId.make("acp-test-image-without-image-prompts");
-      const threadId = ThreadId.make("thread-acp-image-without-image-prompts");
-      const adapter = yield* makeAcpAdapterV2({
-        instanceId,
-        selfInvocation,
-        flavor: {
-          driver: ACP_TEST_DRIVER,
-          capabilities: AcpProviderCapabilitiesV2,
-          makeRuntime: makeMockRuntime({
-            childProcessSpawner,
-            mockAgentPath,
-            wrapRuntime: (runtime) => ({
-              ...runtime,
-              prompt: (payload, promptOptions) =>
-                Effect.sync(() => void sent.push(payload.prompt)).pipe(
-                  Effect.andThen(runtime.prompt(payload, promptOptions)),
-                ),
+  it.live.each([true, false])(
+    "sends WAV bytes only with audio prompts, leaving unsupported media as paths (audio: %s)",
+    (audio) =>
+      Effect.gen(function* () {
+        const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const host = yield* ProviderHost.ProviderHost;
+        const selfInvocation = yield* resolveSelfInvocation();
+        const mockAgentPath = yield* bundledMockAgentPath;
+        const sent: Array<EffectAcpSchema.PromptRequest["prompt"]> = [];
+        const instanceId = ProviderInstanceId.make("acp-test-image-without-image-prompts");
+        const threadId = ThreadId.make("thread-acp-image-without-image-prompts");
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation,
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner,
+              mockAgentPath,
+              wrapRuntime: (runtime) => ({
+                ...runtime,
+                start: () =>
+                  runtime.start().pipe(
+                    Effect.map((result) => ({
+                      ...result,
+                      initializeResult: {
+                        ...result.initializeResult,
+                        agentCapabilities: { promptCapabilities: { audio } },
+                      },
+                    })),
+                  ),
+                prompt: (payload, promptOptions) =>
+                  Effect.sync(() => void sent.push(payload.prompt)).pipe(
+                    Effect.andThen(runtime.prompt(payload, promptOptions)),
+                  ),
+              }),
             }),
-          }),
-        },
-      });
-      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        cwd: process.cwd(),
-      });
-      const modelSelection = { instanceId, model: "default" } as const;
-      const runtime = yield* adapter.openSession({
-        threadId,
-        providerSessionId: ProviderSessionId.make("provider-session-acp-image-without-prompts"),
-        modelSelection,
-        runtimePolicy,
-      });
-      const providerThread = yield* runtime.ensureThread({
-        threadId,
-        modelSelection,
-        runtimePolicy,
-      });
-      const screenshot = {
-        type: "image",
-        id: "screenshot-1",
-        name: "screenshot.png",
-        mimeType: "image/png",
-        sizeBytes: 8,
-      } as const;
-      const screenshotPath = host.resolveAttachmentPath(screenshot);
-      if (screenshotPath === null) return assert.fail("expected a screenshot path");
-      yield* fileSystem.writeFile(
-        screenshotPath,
-        Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
-      );
-      const base = makeTurnInput({
-        threadId,
-        providerThread,
-        instanceId,
-        runtimePolicy,
-        now: yield* DateTime.now,
-        messageText: "What is in this screenshot?",
-      });
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-image-without-prompts"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const screenshot = {
+          type: "image",
+          id: "screenshot-1",
+          name: "screenshot.png",
+          mimeType: "image/png",
+          sizeBytes: 8,
+        } as const;
+        const screenshotPath = host.resolveAttachmentPath(screenshot);
+        if (screenshotPath === null) return assert.fail("expected a screenshot path");
+        yield* fileSystem.writeFile(
+          screenshotPath,
+          Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
+        );
+        const voice = {
+          type: "file",
+          id: "voice-1",
+          name: "voice.wav",
+          mimeType: "audio/wav",
+          sizeBytes: 4,
+        } as const;
+        const voicePath = host.resolveAttachmentPath(voice);
+        if (voicePath === null) return assert.fail("expected a voice file path");
+        yield* fileSystem.writeFile(voicePath, Buffer.from("RIFF"));
+        const base = makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+          messageText: "What is in this screenshot?",
+        });
 
-      yield* runtime.startTurn({
-        ...base,
-        message: { ...base.message, attachments: [screenshot] },
-      });
-      const terminal = yield* runtime.events.pipe(
-        Stream.filter((event) => event.type === "turn.terminal"),
-        Stream.runHead,
-      );
+        yield* runtime.startTurn({
+          ...base,
+          message: { ...base.message, attachments: [screenshot, voice] },
+        });
+        const terminal = yield* runtime.events.pipe(
+          Stream.filter((event) => event.type === "turn.terminal"),
+          Stream.runHead,
+        );
 
-      assert.equal(Option.getOrThrow(terminal).status, "completed");
-      const blocks = sent[0] ?? [];
-      assert.deepEqual(
-        blocks.filter((block) => block.type !== "text"),
-        [],
-      );
-      assert.include(
-        blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n"),
-        `[Attached image "screenshot.png" is saved at: ${screenshotPath}]`,
-      );
-    }).pipe(Effect.provide(layerTest)),
+        assert.equal(Option.getOrThrow(terminal).status, "completed");
+        const blocks = sent[0] ?? [];
+        assert.deepEqual(
+          blocks.filter((block) => block.type !== "text"),
+          audio ? [{ type: "audio", mimeType: "audio/wav", data: "UklGRg==" }] : [],
+        );
+        assert.include(
+          blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n"),
+          `[Attached image "screenshot.png" is saved at: ${screenshotPath}]`,
+        );
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.live.each(["refused", "stopped"] as const)(

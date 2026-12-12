@@ -10952,11 +10952,18 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           }
         });
 
-        const imageAttachmentBlocks = Effect.fnUntraced(function* (
+        const mediaAttachmentBlocks = Effect.fnUntraced(function* (
           attachments: ReadonlyArray<ChatAttachment>,
+          images: boolean,
+          audio: boolean,
         ) {
           const blocks: Array<EffectAcpSchema.ContentBlock> = [];
-          for (const attachment of attachments.filter(isProviderNativeImageAttachment)) {
+          for (const attachment of attachments) {
+            const wav =
+              audio &&
+              attachment.type === "file" &&
+              (attachment.mimeType === "audio/wav" || attachment.mimeType === "audio/x-wav");
+            if (!wav && !(images && isProviderNativeImageAttachment(attachment))) continue;
             const path = host.resolveAttachmentPath(attachment as ChatAttachment);
             if (path === null) {
               return yield* new ProviderAdapter.ProviderAdapterProtocolError({
@@ -10976,9 +10983,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               ),
             );
             blocks.push({
-              type: "image",
+              type: wav ? "audio" : "image",
               data: Buffer.from(bytes).toString("base64"),
-              mimeType: imageMimeTypeFromBytes(bytes) ?? attachment.mimeType,
+              mimeType: wav ? "audio/wav" : (imageMimeTypeFromBytes(bytes) ?? attachment.mimeType),
             });
           }
           return blocks;
@@ -10988,18 +10995,21 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           messageText: string,
           attachments: ReadonlyArray<ChatAttachment>,
         ) {
-          // Without image prompts the saved path already in the message text is how the agent
-          // reaches the image; a flavor's own builder checks the capabilities it is handed.
-          if (!flavor.buildAttachmentPrompt) {
-            return supportsImagePrompts ? yield* imageAttachmentBlocks(attachments) : [];
-          }
           const setup = yield* Ref.get(activeSessionSetup);
+          const promptCapabilities = setup?.initializeResult.agentCapabilities?.promptCapabilities;
+          if (!flavor.buildAttachmentPrompt) {
+            return yield* mediaAttachmentBlocks(
+              attachments,
+              supportsImagePrompts,
+              promptCapabilities?.audio === true,
+            );
+          }
           return yield* flavor
             .buildAttachmentPrompt({
               text: messageText,
               attachments,
               resolveAttachmentPath: host.resolveAttachmentPath,
-              promptCapabilities: setup?.initializeResult.agentCapabilities?.promptCapabilities,
+              promptCapabilities,
             })
             .pipe(
               Effect.mapError(
@@ -12574,7 +12584,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 resolveAttachmentPath: host.resolveAttachmentPath,
                 resolveExtractedTextPath: host.resolveExtractedTextPath,
               });
-              const images = yield* imageAttachmentBlocks(turnInput.message.attachments);
+              const images = yield* mediaAttachmentBlocks(
+                turnInput.message.attachments,
+                true,
+                false,
+              );
               const isNativeSlashCommand = turnInput.message.text.trimStart().startsWith("/");
               const compactionMarker = (yield* Ref.get(compactionMarkers)).get(
                 context.nativeThreadId,

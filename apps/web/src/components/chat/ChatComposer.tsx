@@ -168,6 +168,8 @@ import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
+import { isInSideChatPane } from "../../lib/sideChatPane";
+import { ForkVoiceNote } from "./ForkVoiceNote";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
@@ -4611,6 +4613,38 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               message={providerInputSubmissionError?.message ?? composerSubmissionError}
             />
 
+            {!hiddenThread && window.desktopBridge?.getClientPlatform() === "darwin" ? (
+              <ForkVoiceNote
+                ownsShortcut={() =>
+                  isInSideChatPane(composerFormRef.current) ===
+                    isInSideChatPane(document.activeElement) &&
+                  !composerFormRef.current?.closest(
+                    '[inert], [data-chat-column-maximized-away="true"]',
+                  )
+                }
+                draftKey={attachmentTargetKey}
+                enabled={
+                  canOperateThread &&
+                  canInsertComposerText &&
+                  !voiceInputActive &&
+                  !composerSendHeld &&
+                  pendingUserInputs.length === 0 &&
+                  fileStagingLimit !== null &&
+                  selectedModelSelection.instanceId === "freehand" &&
+                  selectedModelSelection.model === "gpt-6.3-astra"
+                }
+                onAttach={async (file) => {
+                  const result = await stageComposerAttachments([file]);
+                  if (
+                    result.staged &&
+                    !result.inserted &&
+                    composerMountedRef.current &&
+                    attachmentTargetKeyRef.current === attachmentTargetKey
+                  )
+                    focusComposer();
+                }}
+              />
+            ) : null}
             {speechInput.preview ? (
               // column-reverse pins the scroll to the bottom; the single inner div keeps the text in normal order.
               <div
