@@ -70,7 +70,7 @@ export function ForkVoiceNote({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the window shortcut and microphone for exactly one draft
   useLayoutEffect(() => {
     let current: Note | null = null;
-    let pressed: { at: number; stopping: boolean } | null = null;
+    let holding = false;
     const start = () => {
       const abort = new AbortController();
       const { signal } = abort;
@@ -82,7 +82,7 @@ export function ForkVoiceNote({
         if (recorder.uri) capture.deleteRecording(recorder.uri);
         recordingDraft = null;
         current = null;
-        pressed = null;
+        holding = false;
         pendingDraftWork.end(draftKey);
         setNote(null);
       };
@@ -155,27 +155,23 @@ export function ForkVoiceNote({
         current.cancel();
         return;
       }
-      // Karabiner sends distinct non-repeating pulses on press and release.
-      if (event.key === "F19" && pressed !== null) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (pressed.stopping || event.timeStamp - pressed.at >= 300) current?.finish();
-        pressed = null;
-        return;
-      }
-      if (event.key !== "F18") {
-        if (pressed && event.metaKey) {
-          if (!pressed.stopping) current?.cancel();
-          pressed = null;
+      // Karabiner resolves Command chords first. F17 toggles; F18/F19 bracket a hold.
+      if (event.key === "F19" && holding) {
+        holding = false;
+        current?.finish();
+      } else if (event.key === "F17" || event.key === "F18") {
+        if (event.repeat || (!current && (recordingDraft !== null || !canStart()))) return;
+        if (event.key === "F17" && current) current.finish();
+        else if (!current) {
+          holding = event.key === "F18";
+          start();
         }
+      } else {
+        if (holding && event.metaKey) current?.cancel();
         return;
       }
-      if (!current && (recordingDraft !== null || !canStart())) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (event.repeat || pressed !== null) return;
-      pressed = { at: event.timeStamp, stopping: current !== null };
-      if (!current) start();
     };
     const blur = () => current?.finish();
     window.addEventListener("keydown", down, true);

@@ -4,9 +4,13 @@ import { render } from "../../../test/render";
 import { ForkVoiceNote } from "./ForkVoiceNote";
 import { pendingDraftWork } from "./pendingDraftWork";
 
-function key(type: "keydown" | "keyup", value = "F18", timeStamp = 0) {
-  const event = new KeyboardEvent(type, { key: value, bubbles: true, cancelable: true });
-  Object.defineProperty(event, "timeStamp", { value: timeStamp });
+function key(value = "F17", metaKey = false) {
+  const event = new KeyboardEvent("keydown", {
+    key: value,
+    metaKey,
+    bubbles: true,
+    cancelable: true,
+  });
   window.dispatchEvent(event);
   return event.defaultPrevented;
 }
@@ -42,22 +46,22 @@ it("attaches microphone samples as a WAV on tap or hold and drops cancelled or s
     </>
   );
   await using screen = await render(view("a"), { router: false }); // Window key handling only, no environment connection.
-  const start = async () => {
-    key("keydown");
-    key("keyup");
+  const start = async (value: string) => {
+    key(value);
     await expect.element(screen.getByRole("status", { name: "Recording" })).toBeVisible();
     await expect.element(screen.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
   };
-  await start();
-  key("keydown", "F19", 100);
-  key("keydown");
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", metaKey: true }));
-  key("keydown", "F19");
+  key("c", true);
+  key("F19");
+  expect(mic).not.toHaveBeenCalled();
+  await start("F17");
+  key("c", true);
+  key("F19");
   await screen.rerender(view("a", false));
   expect(attach).not.toHaveBeenCalled();
   expect(pendingDraftWork.has("a")).toBe(true);
-  key("keydown");
-  key("keydown", "F19");
+  key();
+  key("F19");
   await vi.waitFor(() => expect(attach).toHaveBeenCalledOnce());
   await screen.rerender(view("a"));
   const file = attach.mock.calls[0]![0];
@@ -66,13 +70,13 @@ it("attaches microphone samples as a WAV on tap or hold and drops cancelled or s
   expect(new TextDecoder().decode(bytes.slice(0, 4))).toBe("RIFF");
   expect(new DataView(bytes).getUint32(24, true)).toBe(16000);
   expect(new Int16Array(bytes, 44).some((sample) => Math.abs(sample) > 100)).toBe(true);
-  await start();
-  key("keydown", "F19", 450);
+  await start("F18");
+  key("F19");
   await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(2));
-  key("keydown");
-  expect(key("keydown", "Escape")).toBe(true);
+  key();
+  expect(key("Escape")).toBe(true);
   expect(pendingDraftWork.has("a")).toBe(false);
-  key("keydown");
+  key();
   await screen.rerender(view("b"));
   expect(pendingDraftWork.has("a")).toBe(false);
   expect(attach).toHaveBeenCalledTimes(2);
