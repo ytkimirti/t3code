@@ -9737,7 +9737,7 @@ describe("AcpAdapterV2", () => {
         const voice = {
           type: "file",
           id: "voice-1",
-          name: "voice.wav",
+          name: "Voice-12s-12-34-56.789.wav",
           mimeType: "audio/wav",
           sizeBytes: 4,
         } as const;
@@ -9755,7 +9755,10 @@ describe("AcpAdapterV2", () => {
 
         yield* runtime.startTurn({
           ...base,
-          message: { ...base.message, attachments: [screenshot, voice] },
+          message: {
+            ...base.message,
+            attachments: [screenshot, voice, { ...voice, id: "music-2", name: "music.wav" }],
+          },
         });
         const terminal = yield* runtime.events.pipe(
           Stream.filter((event) => event.type === "turn.terminal"),

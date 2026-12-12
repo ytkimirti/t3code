@@ -155,29 +155,33 @@ export function ForkVoiceNote({
         current.cancel();
         return;
       }
-      // Karabiner resolves Command chords first. F17 toggles; F18/F19 bracket a hold.
-      if (event.key === "F19" && holding) {
-        holding = false;
-        current?.finish();
-      } else if (event.key === "F17" || event.key === "F18") {
-        if (event.repeat || (!current && (recordingDraft !== null || !canStart()))) return;
+      // Karabiner resolves Command chords first. F17 toggles; F18 is down only while held.
+      if (event.key === "F17" || event.key === "F18") {
+        if (!current && (recordingDraft !== null || !canStart())) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.repeat) return;
         if (event.key === "F17" && current) current.finish();
         else if (!current) {
           holding = event.key === "F18";
           start();
         }
-      } else {
-        if (holding && event.metaKey) current?.cancel();
-        return;
-      }
+      } else if (holding && event.metaKey) current?.cancel();
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.key !== "F18" || !holding) return;
+      holding = false;
+      current?.finish();
       event.preventDefault();
       event.stopImmediatePropagation();
     };
     const blur = () => current?.finish();
     window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
     window.addEventListener("blur", blur);
     return () => {
       window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
       window.removeEventListener("blur", blur);
       current?.cancel();
     };

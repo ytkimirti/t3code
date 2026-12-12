@@ -10961,6 +10961,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           const media = attachments.filter((attachment) =>
             attachment.type === "file"
               ? audio &&
+                /^Voice-\d+s-\d\d-\d\d-\d\d\.\d{3}\.wav$/.test(attachment.name) &&
                 (attachment.mimeType === "audio/wav" || attachment.mimeType === "audio/x-wav")
               : images && isProviderNativeImageAttachment(attachment),
           );
