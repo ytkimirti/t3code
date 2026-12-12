@@ -40,17 +40,18 @@ export function pageScrollFromShortcut(
     active.code = event.code;
     return true;
   }
+  const view = event.view ?? window;
   const onKeyUp = (keyup: KeyboardEvent) => {
     if (keyup.code === active?.code || MODIFIER_KEYS.has(keyup.key)) release();
   };
   const release = () => {
-    window.removeEventListener("keyup", onKeyUp, true);
-    window.removeEventListener("blur", release);
+    view.removeEventListener("keyup", onKeyUp, true);
+    view.removeEventListener("blur", release);
     if (active?.release === release) active = null;
     controls.release();
   };
   active = { controls, release, code: event.code };
-  window.addEventListener("keyup", onKeyUp, true);
-  window.addEventListener("blur", release);
+  view.addEventListener("keyup", onKeyUp, true);
+  view.addEventListener("blur", release);
   return true;
 }

@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { isEditableFocused } from "~/lib/editableFocus";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -317,7 +318,7 @@ function MessageRow(props: {
 function isCardShortcutTarget(target: EventTarget | null): boolean {
   if (isInSideChatPane(target) || isEditableFocused(target)) return false;
   return !(
-    target instanceof HTMLElement &&
+    isElementOfAnyWindow(target) &&
     target.closest(
       '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
     )
@@ -354,6 +355,7 @@ const SENT_UNLOCK_MS = 1500;
 export function ForkSlackApproval(props: ForkSlackApprovalProps) {
   const { card, draft } = props;
   const gt = useGT();
+  const ownerDocument = useOwnerWindow().document;
   const isMessage = card.kind === "message";
   const [editing, setEditing] = useState(false);
   // A choice is answered a moment later; an edit in between would replace it with the draft.
@@ -408,9 +410,9 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
   useEffect(() => {
     if (!props.shortcutsEnabled || !armed) return;
     const handler = (event: globalThis.KeyboardEvent) => onShortcut(event);
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [armed, props.shortcutsEnabled]);
+    ownerDocument.addEventListener("keydown", handler);
+    return () => ownerDocument.removeEventListener("keydown", handler);
+  }, [armed, ownerDocument, props.shortcutsEnabled]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer arms the card once input meant for the composer has passed
   useEffect(() => {
     if (armed) return;
@@ -419,12 +421,12 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => setArmed(true), ARM_DELAY_MS);
     };
-    document.addEventListener("keydown", restart, true);
+    ownerDocument.addEventListener("keydown", restart, true);
     return () => {
       window.clearTimeout(timer);
-      document.removeEventListener("keydown", restart, true);
+      ownerDocument.removeEventListener("keydown", restart, true);
     };
-  }, [armed]);
+  }, [armed, ownerDocument]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer unlocks a choice that never reached the server or whose request outlived a failed send
   useEffect(() => {
     if (choice !== "chosen" && choice !== "sent") return;
@@ -437,10 +439,10 @@ export function ForkSlackApproval(props: ForkSlackApprovalProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- takes focus off the composer editor this card just hid, before the next key can reach it
   useLayoutEffect(() => {
     const root = rootRef.current;
-    const active = document.activeElement;
-    if (!root || !(active instanceof HTMLElement) || root.contains(active)) return;
+    const active = ownerDocument.activeElement;
+    if (!root || root.contains(active)) return;
     if (root.closest("form")?.contains(active)) root.focus({ preventScroll: true });
-  }, []);
+  }, [ownerDocument]);
 
   const reactionEmoji = card.emoji ? (emojiFor(card.emoji) ?? `:${card.emoji}:`) : "";
 
@@ -634,7 +636,7 @@ function DraftMessage(props: {
         <textarea
           ref={(element) => {
             // Opens with the caret after the text, the way Slack's edit box does.
-            if (!element || element === document.activeElement) return;
+            if (!element || element === element.ownerDocument.activeElement) return;
             element.focus();
             element.setSelectionRange(element.value.length, element.value.length);
           }}

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- Runs synchronously before protocol registration, outside any Effect fiber.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Runs synchronously before protocol registration, outside any Effect fiber.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

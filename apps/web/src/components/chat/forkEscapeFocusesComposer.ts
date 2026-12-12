@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
+import { isEditableFocused } from "../../lib/editableFocus";
+import { eventDocument, useOwnerWindow } from "../../lib/ownerWindow";
 import { isPreviewFocused } from "../../lib/previewFocus";
 import { isInSideChatPane } from "../../lib/sideChatPane";
 import { getTerminalFocusOwner } from "../../lib/terminalFocus";
@@ -20,32 +22,46 @@ import {
 export function shouldEscapeFocusComposer(event: KeyboardEvent, consumed: boolean): boolean {
   if (consumed || event.key !== "Escape" || event.repeat || event.isComposing) return false;
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
-  if (isCommandPaletteOpen() || isModelPickerOpen()) return false;
-  if (getTerminalFocusOwner() !== null || isPreviewFocused()) return false;
+  const doc = eventDocument(event);
+  if (isCommandPaletteOpen(doc.defaultView ?? window) || isModelPickerOpen(doc)) return false;
+  if (getTerminalFocusOwner(doc) !== null || isPreviewFocused(doc)) return false;
   if (isInSideChatPane(event.target)) return false;
   if (eventPathContainsSelector(event, TYPE_TO_FOCUS_EDITABLE_SELECTOR)) return false;
-  if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)) return false;
-  if (document.querySelector('[data-chat-column-maximized-away="true"]')) return false;
-  if (hasReadingSelection()) return false;
+  if (doc.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)) return false;
+  if (doc.querySelector('[data-chat-column-maximized-away="true"]')) return false;
+  if (hasReadingSelection(doc)) return false;
   return true;
 }
 
+/**
+ * Fork: upstream binds Escape to thread.stop outside text fields too. There it returns focus to
+ * the composer instead, so only Escape in the (empty) composer stops the agent.
+ */
+export function escapeMayStopAgent(event: KeyboardEvent): boolean {
+  const plainEscape =
+    event.key === "Escape" && !(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey);
+  return !plainEscape || isEditableFocused(event.target);
+}
+
 // Focusing the composer would drop text selected outside a text field (for a copy or a cite).
-function hasReadingSelection(): boolean {
-  const selection = document.getSelection();
+function hasReadingSelection(doc: Document): boolean {
+  const selection = doc.getSelection();
   if (!selection || selection.isCollapsed) return false;
   const anchor = selection.anchorNode;
-  const element = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
+  const element =
+    anchor?.nodeType === Node.ELEMENT_NODE ? (anchor as Element) : (anchor?.parentElement ?? null);
   return element?.closest(TYPE_TO_FOCUS_EDITABLE_SELECTOR) == null;
 }
 
 export function useForkEscapeFocusesComposer(enabled: boolean, focusComposer: () => void) {
+  const view = useOwnerWindow();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers a keydown observer with the window shortcut dispatcher
   useEffect(() => {
     if (!enabled) return;
     return registerCommands(
       {},
       {
+        view,
         observe: (event, consumed) => {
           if (!shouldEscapeFocusComposer(event, consumed)) return;
           event.preventDefault();
@@ -53,5 +69,5 @@ export function useForkEscapeFocusesComposer(enabled: boolean, focusComposer: ()
         },
       },
     );
-  }, [enabled, focusComposer]);
+  }, [enabled, focusComposer, view]);
 }

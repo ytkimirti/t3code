@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { shouldEscapeFocusComposer } from "./forkEscapeFocusesComposer";
+import { escapeMayStopAgent, shouldEscapeFocusComposer } from "./forkEscapeFocusesComposer";
 
 function escapeOn(html: string, consumed = false) {
   const host = document.createElement("div");
@@ -29,6 +29,25 @@ describe("shouldEscapeFocusComposer", () => {
       escapeOn('<div data-slot="menu-popup" data-open><button data-target>Item</button></div>'),
     ).toBe(false);
     expect(escapeOn("<button data-target>Hide</button>", true)).toBe(false);
+  });
+
+  it("stops the agent only from a text field, never from a row or button", () => {
+    const mayStop = (element: HTMLElement, key: string, shiftKey = false) => {
+      document.body.append(element);
+      let result = false;
+      element.addEventListener("keydown", (event) => {
+        result = escapeMayStopAgent(event);
+      });
+      element.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true }));
+      element.remove();
+      return result;
+    };
+    const composer = document.createElement("div");
+    composer.setAttribute("contenteditable", "true");
+    expect(mayStop(composer, "Escape")).toBe(true);
+    expect(mayStop(document.createElement("button"), "Escape")).toBe(false);
+    expect(mayStop(document.createElement("button"), "Escape", true)).toBe(true);
+    expect(mayStop(document.createElement("button"), "x")).toBe(true);
   });
 
   it("keeps a timeline text selection", () => {

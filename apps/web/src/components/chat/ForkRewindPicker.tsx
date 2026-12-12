@@ -7,6 +7,7 @@ import { replaceComposerContextReferences } from "@t3tools/shared/composerContex
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { registerCommands } from "../../shortcuts/dispatcher";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { getTerminalFocusOwner } from "../../lib/terminalFocus";
 import { isMacPlatform } from "../../lib/utils";
 import { isPreviewFocused } from "../../lib/previewFocus";
@@ -35,6 +36,7 @@ export function ForkRewindPicker({
   timestampFormat: TimestampFormat;
 }) {
   const gt = useGT();
+  const view = useOwnerWindow();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the fork shortcut only while this is the foreground chat
@@ -43,6 +45,7 @@ export function ForkRewindPicker({
       registerCommands(
         {},
         {
+          view,
           capture: true,
           onKeyDown(event) {
             if (
@@ -53,10 +56,10 @@ export function ForkRewindPicker({
               event.code !== "KeyR" ||
               !isMacPlatform(navigator.platform) ||
               event.isComposing ||
-              getTerminalFocusOwner() !== null ||
-              isPreviewFocused() ||
+              getTerminalFocusOwner(view.document) !== null ||
+              isPreviewFocused(view.document) ||
               isInSideChatPane(event.target) ||
-              document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)
+              view.document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)
             )
               return false;
             event.preventDefault();
@@ -68,7 +71,7 @@ export function ForkRewindPicker({
           },
         },
       ),
-    [],
+    [view],
   );
   if (!open) return null;
   const needle = query.trim().toLowerCase();

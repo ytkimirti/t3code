@@ -121,18 +121,19 @@ it.effect("an armed script survives a restart and wakes the thread once it exits
     const layer = snoozeWakeScriptsLayer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          Layer.succeed(ThreadManagement.ThreadManagementService, {
             getThreadShell: () =>
               Effect.succeed({
                 ...shell(WAKE),
                 projectId: ProjectId.make("project-1"),
                 worktreePath: worktree,
               } as never),
-            dispatch: (command) =>
+            dispatch: (command: { readonly type: string }) =>
               Queue.offer(commands, command.type).pipe(Effect.as({ sequence: 1 } as never)),
-            sendToThread: (input) => Queue.offer(messages, input.text).pipe(Effect.as({} as never)),
-          }),
-          Layer.mock(ProjectService.ProjectService)({}),
+            sendToThread: (input: { readonly text: string }) =>
+              Queue.offer(messages, input.text).pipe(Effect.as({} as never)),
+          } as never),
+          Layer.succeed(ProjectService.ProjectService, {} as never),
           ProcessRunner.layer,
           ServerConfig.layerTest(process.cwd(), baseDir),
         ),

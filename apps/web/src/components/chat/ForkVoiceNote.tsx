@@ -1,12 +1,17 @@
-import { msg } from "gt-react";
-import { useLayoutEffect, useState } from "react";
+import { msg, useGT, useMessages } from "gt-react";
+import { CheckIcon, XIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { m } from "../../i18n/messages";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { chooseRecordingMicrophone } from "../../speech/browserMicrophones";
 import { createBrowserPcmCapture } from "../../speech/browserPcmCapture";
+import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
-import { ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
+import { resolveSpeechPresentation } from "./ComposerSpeechButton";
 import { pendingDraftWork } from "./pendingDraftWork";
+import { VoiceInputPill, VoiceWaveform } from "./VoiceInputPill";
 
 const limit = 300;
 // One recording per window, even if focus moves between main and side chat.
@@ -49,6 +54,70 @@ type Note = {
   cancel: () => void;
 };
 
+const formatElapsed = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+function RecordingPill({ note, level }: { note: Note; level: number }) {
+  const gt = useGT();
+  const resolve = useMessages();
+  const { startedAt } = note;
+  const [elapsed, setElapsed] = useState(0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the timer displaying the recording duration
+  useEffect(() => {
+    if (startedAt === null) return;
+    const timer = window.setInterval(
+      () => setElapsed(Math.floor((Date.now() - startedAt) / 1_000)),
+      250,
+    );
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
+  const starting = startedAt === null;
+  const { status } = resolveSpeechPresentation(
+    { phase: starting ? "preparing" : "recording", error: null, errorAction: null },
+    null,
+    resolve,
+  );
+  return (
+    <VoiceInputPill>
+      <Button
+        type="button"
+        size="icon-sm-pill"
+        variant="ghost"
+        aria-label={gt`Discard recording`}
+        title={`${gt`Discard recording`} (Esc)`}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={note.cancel}
+      >
+        <XIcon />
+      </Button>
+      <div
+        className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden"
+        role="status"
+        aria-live={starting ? "polite" : "off"}
+        aria-label={status ?? undefined}
+      >
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          {formatElapsed(elapsed)} / {formatElapsed(limit)}
+        </span>
+        <div className="me-1.5 flex w-16 min-w-0 shrink grow">
+          <VoiceWaveform level={starting ? 0 : level} />
+        </div>
+      </div>
+      <Button
+        type="button"
+        size="icon-sm-pill"
+        aria-label={gt`Stop voice input`}
+        title={`${gt`Stop voice input`} (⌘)`}
+        disabled={starting}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={note.finish}
+      >
+        {starting ? <Spinner aria-hidden /> : <CheckIcon />}
+      </Button>
+    </VoiceInputPill>
+  );
+}
+
 export function ForkVoiceNote({
   draftKey,
   onAttach,
@@ -60,8 +129,9 @@ export function ForkVoiceNote({
   ownsShortcut: () => boolean;
   onAttach: (file: File) => Promise<void>;
 }) {
+  const view = useOwnerWindow();
   const canStart = useStableCallback(
-    () => enabled && ownsShortcut() && !document.querySelector('[aria-modal="true"]'),
+    () => enabled && ownsShortcut() && !view.document.querySelector('[aria-modal="true"]'),
   );
   const attach = useStableCallback(onAttach);
   const [note, setNote] = useState<Note | null>(null);
@@ -75,9 +145,11 @@ export function ForkVoiceNote({
       const abort = new AbortController();
       const { signal } = abort;
       let finishing = false;
+      let limitTimer: number | undefined;
       const cancel = () => {
         if (signal.aborted) return;
         abort.abort();
+        window.clearTimeout(limitTimer);
         capture.cancelRecording();
         if (recorder.uri) capture.deleteRecording(recorder.uri);
         recordingDraft = null;
@@ -122,7 +194,6 @@ export function ForkVoiceNote({
       const capture = createBrowserPcmCapture({
         getMicrophoneId: chooseRecordingMicrophone,
         onLevel: setLevel,
-        onDurationLimit: finish,
         onError: fail,
       });
       const { recorder } = capture;
@@ -134,7 +205,8 @@ export function ForkVoiceNote({
         .prepareToRecordAsync(signal)
         .then(() => {
           if (signal.aborted) return;
-          recorder.record({ forDuration: limit });
+          recorder.record();
+          limitTimer = window.setTimeout(finish, limit * 1_000);
           current = { startedAt: Date.now(), cancel, finish };
           setNote(current);
         })
@@ -176,37 +248,21 @@ export function ForkVoiceNote({
       event.stopImmediatePropagation();
     };
     const blur = () => current?.finish();
-    window.addEventListener("keydown", down, true);
-    window.addEventListener("keyup", up, true);
-    window.addEventListener("blur", blur);
+    view.addEventListener("keydown", down, true);
+    view.addEventListener("keyup", up, true);
+    view.addEventListener("blur", blur);
     return () => {
-      window.removeEventListener("keydown", down, true);
-      window.removeEventListener("keyup", up, true);
-      window.removeEventListener("blur", blur);
+      view.removeEventListener("keydown", down, true);
+      view.removeEventListener("keyup", up, true);
+      view.removeEventListener("blur", blur);
       current?.cancel();
     };
-  }, [draftKey, attach, canStart]);
+  }, [draftKey, attach, canStart, view]);
 
   if (!note) return null;
   return (
     <div className="flex justify-center py-1">
-      <ComposerSpeechRecordingPill
-        state={{
-          phase: note.startedAt === null ? "preparing" : "recording",
-          error: null,
-          errorAction: null,
-        }}
-        progress={null}
-        finishShortcutLabel="⌘"
-        cancelShortcutLabel="Esc"
-        level={level}
-        recordingStartedAt={note.startedAt}
-        recordingLimitSeconds={limit}
-        onStart={() => {}}
-        onStop={note.finish}
-        onCancel={note.cancel}
-        onSkipPostProcessing={() => {}}
-      />
+      <RecordingPill key={note.startedAt} note={note} level={level} />
     </div>
   );
 }
