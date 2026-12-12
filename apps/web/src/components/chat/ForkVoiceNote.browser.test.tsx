@@ -29,8 +29,12 @@ it("attaches microphone samples as a WAV on tap or hold and drops cancelled or s
     .spyOn(navigator.mediaDevices, "getUserMedia")
     .mockImplementation(async () => output.stream.clone());
   const attach = vi.fn(async (_file: File) => {});
+  const background = vi.fn(async (_file: File) => {});
   const view = (draft: string) => (
-    <ForkVoiceNote ownsShortcut={() => true} enabled draftKey={draft} onAttach={attach} />
+    <>
+      <ForkVoiceNote ownsShortcut={() => false} enabled draftKey="main" onAttach={background} />
+      <ForkVoiceNote ownsShortcut={() => true} enabled draftKey={draft} onAttach={attach} />
+    </>
   );
   await using screen = await render(view("a"), { router: false }); // Window key handling only, no environment connection.
   const start = async () => {
@@ -62,4 +66,5 @@ it("attaches microphone samples as a WAV on tap or hold and drops cancelled or s
   expect(pendingDraftWork.has("a")).toBe(false);
   expect(attach).toHaveBeenCalledTimes(2);
   expect(mic).toHaveBeenCalled();
+  expect(background).not.toHaveBeenCalled();
 });

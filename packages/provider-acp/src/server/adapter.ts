@@ -10958,12 +10958,24 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           audio: boolean,
         ) {
           const blocks: Array<EffectAcpSchema.ContentBlock> = [];
-          for (const attachment of attachments) {
-            const wav =
-              audio &&
-              attachment.type === "file" &&
-              (attachment.mimeType === "audio/wav" || attachment.mimeType === "audio/x-wav");
-            if (!wav && !(images && isProviderNativeImageAttachment(attachment))) continue;
+          const media = attachments.filter((attachment) =>
+            attachment.type === "file"
+              ? audio &&
+                (attachment.mimeType === "audio/wav" || attachment.mimeType === "audio/x-wav")
+              : images && isProviderNativeImageAttachment(attachment),
+          );
+          // Leave space for base64 expansion and text in the agent's bounded JSON-RPC frame.
+          if (
+            media.some((item) => item.type === "file") &&
+            media.reduce((bytes, item) => bytes + item.sizeBytes, 0) > 30 * 1024 * 1024
+          ) {
+            return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+              driver,
+              detail: "Voice notes and images exceed 30 MB. Split them across messages.",
+            });
+          }
+          for (const attachment of media) {
+            const wav = attachment.type === "file";
             const path = host.resolveAttachmentPath(attachment as ChatAttachment);
             if (path === null) {
               return yield* new ProviderAdapter.ProviderAdapterProtocolError({
