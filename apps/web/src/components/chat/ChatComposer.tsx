@@ -169,6 +169,7 @@ import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
 import { isInSideChatPane } from "../../lib/sideChatPane";
+import { isSideChatShortcutTarget } from "./useChatShortcuts";
 import { ForkVoiceNote } from "./ForkVoiceNote";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
@@ -4617,12 +4618,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               <ForkVoiceNote
                 ownsShortcut={() =>
                   isInSideChatPane(composerFormRef.current) ===
-                    isInSideChatPane(document.activeElement) &&
+                    isSideChatShortcutTarget(document.activeElement) &&
                   !composerFormRef.current?.closest(
                     '[inert], [data-chat-column-maximized-away="true"]',
                   )
                 }
-                draftKey={attachmentTargetKey}
+                draftKey={composerDraftTargetKey}
                 enabled={
                   canOperateThread &&
                   canInsertComposerText &&
@@ -4634,6 +4635,29 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   selectedModelSelection.model === "gpt-6.3-astra"
                 }
                 onAttach={async (file) => {
+                  // A question can temporarily replace the editor mid-recording. Store the
+                  // note on the normal draft without inserting a chip into the answer.
+                  if (
+                    pendingUserInputs.length > 0 ||
+                    attachmentTargetKey !== composerDraftTargetKey
+                  ) {
+                    const { committedIds } = addComposerDraftFiles(
+                      composerDraftTarget,
+                      [
+                        {
+                          type: "file",
+                          id: randomUUID(),
+                          file,
+                          name: file.name,
+                          sizeBytes: file.size,
+                          mimeType: file.type,
+                        },
+                      ],
+                      { appendReference: true },
+                    );
+                    if (!committedIds.length) throw new Error("Voice note not attached");
+                    return;
+                  }
                   const result = await stageComposerAttachments([file]);
                   if (
                     result.staged &&

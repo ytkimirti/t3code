@@ -30,10 +30,15 @@ it("attaches microphone samples as a WAV on tap or hold and drops cancelled or s
     .mockImplementation(async () => output.stream.clone());
   const attach = vi.fn(async (_file: File) => {});
   const background = vi.fn(async (_file: File) => {});
-  const view = (draft: string) => (
+  const view = (draft: string, enabled = true) => (
     <>
       <ForkVoiceNote ownsShortcut={() => false} enabled draftKey="main" onAttach={background} />
-      <ForkVoiceNote ownsShortcut={() => true} enabled draftKey={draft} onAttach={attach} />
+      <ForkVoiceNote
+        ownsShortcut={() => true}
+        enabled={enabled}
+        draftKey={draft}
+        onAttach={attach}
+      />
     </>
   );
   await using screen = await render(view("a"), { router: false }); // Window key handling only, no environment connection.
@@ -45,10 +50,16 @@ it("attaches microphone samples as a WAV on tap or hold and drops cancelled or s
   };
   await start();
   key("keydown", "F19", 100);
+  key("keydown");
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", metaKey: true }));
+  key("keydown", "F19");
+  await screen.rerender(view("a", false));
+  expect(attach).not.toHaveBeenCalled();
   expect(pendingDraftWork.has("a")).toBe(true);
   key("keydown");
   key("keydown", "F19");
   await vi.waitFor(() => expect(attach).toHaveBeenCalledOnce());
+  await screen.rerender(view("a"));
   const file = attach.mock.calls[0]![0];
   expect(file.type).toBe("audio/wav");
   const bytes = await file.arrayBuffer();

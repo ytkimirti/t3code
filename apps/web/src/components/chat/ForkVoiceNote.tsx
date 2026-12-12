@@ -60,7 +60,9 @@ export function ForkVoiceNote({
   ownsShortcut: () => boolean;
   onAttach: (file: File) => Promise<void>;
 }) {
-  const owns = useStableCallback(ownsShortcut);
+  const canStart = useStableCallback(
+    () => enabled && ownsShortcut() && !document.querySelector('[aria-modal="true"]'),
+  );
   const attach = useStableCallback(onAttach);
   const [note, setNote] = useState<Note | null>(null);
   const [level, setLevel] = useState(0);
@@ -68,7 +70,7 @@ export function ForkVoiceNote({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the window shortcut and microphone for exactly one draft
   useLayoutEffect(() => {
     let current: Note | null = null;
-    let pressed: number | null = null;
+    let pressed: { at: number; stopping: boolean } | null = null;
     const start = () => {
       const abort = new AbortController();
       const { signal } = abort;
@@ -111,7 +113,7 @@ export function ForkVoiceNote({
       const finish = () => {
         if (finishing || signal.aborted) return;
         if (current?.startedAt == null) {
-          cancel();
+          fail(m(msg("No audio was recorded. Try again.")));
           return;
         }
         finishing = true;
@@ -157,29 +159,23 @@ export function ForkVoiceNote({
       if (event.key === "F19" && pressed !== null) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (event.timeStamp - pressed >= 300) current?.finish();
+        if (pressed.stopping || event.timeStamp - pressed.at >= 300) current?.finish();
         pressed = null;
         return;
       }
       if (event.key !== "F18") {
-        if (pressed !== null && event.metaKey) current?.cancel();
+        if (pressed && event.metaKey) {
+          if (!pressed.stopping) current?.cancel();
+          pressed = null;
+        }
         return;
       }
-      if (!current && (recordingDraft !== null || !owns())) return;
+      if (!current && (recordingDraft !== null || !canStart())) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (event.repeat || pressed !== null) return;
-      if (current) {
-        current.finish();
-      } else if (enabled && !document.querySelector('[aria-modal="true"]')) {
-        pressed = event.timeStamp;
-        start();
-      } else {
-        toastManager.add({
-          type: "info",
-          title: m(msg("The chat isn't ready to accept input right now.")),
-        });
-      }
+      pressed = { at: event.timeStamp, stopping: current !== null };
+      if (!current) start();
     };
     const blur = () => current?.finish();
     window.addEventListener("keydown", down, true);
@@ -189,7 +185,7 @@ export function ForkVoiceNote({
       window.removeEventListener("blur", blur);
       current?.cancel();
     };
-  }, [draftKey, enabled, attach, owns]);
+  }, [draftKey, attach, canStart]);
 
   if (!note) return null;
   return (
