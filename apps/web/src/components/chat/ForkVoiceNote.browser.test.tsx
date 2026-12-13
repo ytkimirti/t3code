@@ -35,7 +35,7 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   using mic = vi
     .spyOn(navigator.mediaDevices, "getUserMedia")
     .mockImplementation(async () => output.stream.clone());
-  const attach = vi.fn(async (_file: File) => {});
+  const attach = vi.fn(async (_file: File, _target: unknown) => {});
   const background = vi.fn(async (_file: File) => {});
   const view = (draft: string, enabled = true) => (
     <>
@@ -83,6 +83,8 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   await expect
     .element(screen.getByRole("button", { name: "Stop voice input" }))
     .not.toBeInTheDocument();
+  await screen.rerender(view("other"));
+  expect(pendingDraftWork.has("a")).toBe(true);
   store.addImages(shot.target, [
     {
       type: "image",
@@ -98,6 +100,7 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   shot.settled();
   await vi.waitFor(() => expect(attach).toHaveBeenCalledOnce());
   await screen.rerender(view("a"));
+  expect(attach.mock.calls[0]![1]).toBe("a");
   const file = attach.mock.calls[0]![0];
   expect(file.type).toBe("audio/wav");
   expect(file.name).toMatch(/^Voice-\d+s-\d\d-\d\d-\d\d\.\d{3}\.wav$/);
@@ -175,6 +178,23 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   } finally {
     frame.remove();
   }
+  await screen.rerender(view("b"));
+  send("hold");
+  await expect.element(screen.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
+  send("interrupt");
+  const region = readVoiceSnapShot("region")!;
+  send("interrupt");
+  send("release");
+  key("c", true);
+  await screen.rerender(view("elsewhere"));
+  store.addImages(region.target, [{ ...image, id: "region", name: "region.png" }]);
+  region.settled();
+  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(6));
+  expect(attach.mock.calls[5]![1]).toBe("b");
+  expect(store.getComposerDraft(region.target)?.images[0]?.name).toContain(
+    attach.mock.calls[5]![0].name.slice(-16, -4),
+  );
+  store.removeImage(region.target, "region");
   expect(mic).toHaveBeenCalled();
   expect(background).not.toHaveBeenCalled();
 });

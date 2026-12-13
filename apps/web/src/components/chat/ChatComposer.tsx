@@ -4961,15 +4961,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   selectedModelSelection.instanceId === "freehand" &&
                   selectedModelSelection.model === "gpt-6.3-astra"
                 }
-                onAttach={async (file) => {
-                  // A question can temporarily replace the editor mid-recording. Store the
-                  // note on the normal draft without inserting a chip into the answer.
+                onAttach={async (file, target) => {
+                  // The original editor may have been replaced by a question or another chat.
                   if (
+                    !composerMountedRef.current ||
                     pendingUserInputs.length > 0 ||
-                    attachmentTargetKey !== composerDraftTargetKey
+                    attachmentTargetKey !== composerTargetKey(target)
                   ) {
                     const { committedIds } = addComposerDraftFiles(
-                      composerDraftTarget,
+                      target,
                       [
                         {
                           type: "file",

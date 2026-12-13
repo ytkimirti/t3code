@@ -180,7 +180,7 @@ export function ForkVoiceNote({
   draftTarget: ComposerThreadTarget;
   enabled: boolean;
   ownsShortcut: () => boolean;
-  onAttach: (file: File) => Promise<void>;
+  onAttach: (file: File, target: ComposerThreadTarget) => Promise<void>;
 }) {
   const view = useOwnerWindow();
   const draftKey = composerTargetKey(draftTarget);
@@ -196,12 +196,29 @@ export function ForkVoiceNote({
   useLayoutEffect(() => {
     let current: Note | null = null;
     let lastTap = -Infinity;
+    let interruptTimer: number | undefined;
+    const selecting = new Set<string>();
+    const clearInterrupt = () => {
+      window.clearTimeout(interruptTimer);
+      interruptTimer = undefined;
+    };
+    // The modifier event can arrive just before the desktop capture request.
+    const interruptHold = () => {
+      if (
+        !current ||
+        current.locked ||
+        current.saving ||
+        selecting.size ||
+        interruptTimer !== undefined
+      )
+        return;
+      interruptTimer = window.setTimeout(() => current?.cancel(), 350);
+    };
     const start = (locked: boolean) => {
       const target = readTarget();
       const clip = new Date().toISOString().slice(11, 23).replaceAll(":", "-");
       const abort = new AbortController();
       const { signal } = abort;
-      let finishing = false;
       let limitTimer: number | undefined;
       const captures = new Map<string, { offset: number; ready: Promise<void> }>();
       const cancel = () => {
@@ -210,12 +227,16 @@ export function ForkVoiceNote({
         window.clearTimeout(limitTimer);
         capture.cancelRecording();
         if (recorder.uri) capture.deleteRecording(recorder.uri);
-        setVoiceSnapShotReader(undefined);
-        recording = null;
+        clearInterrupt();
+        selecting.clear();
+        if (recording?.cancel === cancel) {
+          setVoiceSnapShotReader(undefined);
+          recording = null;
+        }
         current = null;
         lastTap = -Infinity;
         pendingDraftWork.end(draftKey);
-        setNote(null);
+        setNote((note) => (note?.cancel === cancel ? null : note));
       };
       const fail = (title: string) => {
         if (signal.aborted) return;
@@ -238,18 +259,9 @@ export function ForkVoiceNote({
           fail(m(msg("No audio was recorded. Try again.")));
           return;
         }
-        // The last selection may still be compressing when the user stops the note.
-        // Never strand a recording if the desktop bridge goes away during a capture.
-        if (captures.size) {
-          const timeout = Promise.withResolvers<void>();
-          const timer = window.setTimeout(timeout.resolve, 30_000);
-          await Promise.race([
-            Promise.all(Array.from(captures.values(), (shot) => shot.ready)),
-            timeout.promise,
-          ]);
-          window.clearTimeout(timer);
-          if (signal.aborted) return;
-        }
+        // The coordinator settles on delivery, cancellation, bridge teardown or its watchdog.
+        await Promise.all(Array.from(captures.values(), (shot) => shot.ready));
+        if (signal.aborted) return;
         const images = useComposerDraftStore.getState().getComposerDraft(target)?.images ?? [];
         const names = new Map<string, string>();
         const offsets: number[] = [];
@@ -261,19 +273,25 @@ export function ForkVoiceNote({
           names.set(id, `Screenshot ${offset.toFixed(1)}s into Voice-${clip}.${ext}`);
           offsets.push(offset);
         }
-        await attach(voiceFile(samples, clip, offsets));
+        await attach(voiceFile(samples, clip, offsets), target);
         // A cancelled or rejected note leaves ordinary screenshots, never dangling timestamps.
         if (!signal.aborted) useComposerDraftStore.getState().renameImages(target, names);
         cancel();
       };
       const finish = () => {
-        if (finishing || signal.aborted) return;
+        if (current?.saving || signal.aborted) return;
+        if (interruptTimer !== undefined) {
+          cancel();
+          return;
+        }
         if (current?.startedAt == null) {
           fail(m(msg("No audio was recorded. Try again.")));
           return;
         }
-        finishing = true;
-        setNote({ ...current, saving: true });
+        window.clearTimeout(limitTimer);
+        current = { ...current, saving: true };
+        recording = null;
+        setNote(current);
         setVoiceSnapShotReader(undefined);
         void save().catch(() => fail(m(msg("Unable to add to chat"))));
       };
@@ -294,9 +312,17 @@ export function ForkVoiceNote({
           if (signal.aborted) return;
           recorder.record();
           setVoiceSnapShotReader((id) => {
+            clearInterrupt();
+            selecting.add(id);
             const { promise, resolve } = Promise.withResolvers<void>();
             captures.set(id, { offset: capture.recordedSamples() / 16_000, ready: promise });
-            return { target, settled: resolve };
+            return {
+              target,
+              settled: () => {
+                selecting.delete(id);
+                resolve();
+              },
+            };
           });
           limitTimer = window.setTimeout(finish, limit * 1_000);
           current = { locked, startedAt: Date.now(), cancel, finish };
@@ -340,7 +366,7 @@ export function ForkVoiceNote({
         start(tap);
       } else {
         lastTap = -Infinity;
-        if (current && !current.locked && event.metaKey) current.cancel();
+        if (event.metaKey) interruptHold();
       }
     };
     const up = (event: KeyboardEvent) => {
@@ -357,8 +383,9 @@ export function ForkVoiceNote({
     const background = (event: Event) => {
       const action: unknown = (event as CustomEvent<unknown>).detail;
       if (action === "reset") lastTap = -Infinity;
+      if (action === "interrupt" && backgroundHold) interruptHold();
       if (action === "release" || action === "cancel") {
-        if (backgroundHold && current && !current.locked) {
+        if (backgroundHold && current && !current.locked && !current.saving) {
           if (action === "cancel") current.cancel();
           else current.finish();
         }
@@ -386,7 +413,9 @@ export function ForkVoiceNote({
       view.removeEventListener("keydown", down, true);
       view.removeEventListener("keyup", up, true);
       view.removeEventListener("blur", blur);
-      current?.cancel();
+      // A completed recording belongs to this draft even after navigation.
+      if (current?.saving) setNote(null);
+      else current?.cancel();
     };
   }, [draftKey, readTarget, attach, canStart, view]);
 

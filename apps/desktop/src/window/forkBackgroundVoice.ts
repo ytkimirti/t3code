@@ -17,7 +17,7 @@ const otherModifiers = 0x1 | 0x2 | 0x4 | 0x8 | 0x20 | 0x40 | 0x2000 | 0x800000;
 const inputs = () => $.CGEventSourceCounterForEventType(0, $.kCGEventKeyDown) +
   $.CGEventSourceCounterForEventType(0, $.kCGEventLeftMouseDown);
 let baseline = inputs(), pressed = false, started = 0, holding = false;
-let lastTap = 0;
+let lastTap = 0, interrupted = false;
 while ($.getppid() !== 1) {
   const flags = $.CGEventSourceFlagsState(0);
   const down = (flags & 0x10) !== 0;
@@ -28,9 +28,13 @@ while ($.getppid() !== 1) {
   }
   if (down && !pressed && available()) started = Date.now();
   if (started && (count !== baseline || (flags & otherModifiers) || !available())) {
-    if (holding) console.log("cancel");
-    started = 0;
-    holding = false;
+    // A region picker also changes the counters. The renderer knows whether it
+    // requested a screenshot, so let it decide and still send the real release.
+    if (!holding) started = 0;
+    else if (!interrupted) {
+      console.log("interrupt");
+      interrupted = true;
+    }
   }
   // Match the foreground Karabiner tap/hold threshold.
   if (started && down && !holding && Date.now() - started >= 300) {
@@ -44,6 +48,7 @@ while ($.getppid() !== 1) {
     }
     started = 0;
     holding = false;
+    interrupted = false;
     baseline = count;
   }
   pressed = down;
@@ -59,7 +64,7 @@ export function listenForBackgroundVoice(window: BrowserWindow) {
   };
   const lines = NodeReadline.createInterface({ input: child.stderr });
   lines.on("line", (action) => {
-    if (["hold", "tap", "release", "cancel", "reset"].includes(action)) send(action);
+    if (["hold", "tap", "release", "interrupt", "cancel", "reset"].includes(action)) send(action);
   });
   child.on("error", () => send("cancel"));
   child.once("exit", () => send("cancel"));
