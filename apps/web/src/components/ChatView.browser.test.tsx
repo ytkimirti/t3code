@@ -506,7 +506,7 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
 
 it("keeps replies to several passages of one answer in a single message", async () => {
   await page.viewport(1400, 900);
-  const thread = threadWithHistory("multi-reply", 1);
+  const thread = threadWithHistory("multi-reply", 2);
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -520,23 +520,25 @@ it("keeps replies to several passages of one answer in a single message", async 
     // AppRoot brings its own router.
     router: false,
   });
-  const answer = page.getByText(`Answer 0 for ${thread.id}.`).first();
-  const reply = async (start: number, end: number, comment: string) => {
+  const reply = async (turn: number, start: number, end: number, comment: string) => {
+    const answer = page.getByText(`Answer ${turn} for ${thread.id}.`).first();
     await userEvent.click(answer);
     const text = answer.element().firstChild!;
     document.getSelection()!.setBaseAndExtent(text, start, text, end);
     await page.getByRole("button", { name: "Reply", exact: true }).first().click();
     await insertText(comment);
   };
-  await reply(0, 6, "first point");
-  await reply(7, 12, "second point");
-  await reply(13, 18, "third point");
+  await reply(0, 0, 6, "first point");
+  await reply(0, 7, 12, "second point");
+  await reply(0, 13, 18, "third point");
+  await reply(1, 0, 6, "fourth point");
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => {
     const sent = dispatchedCommands().filter((command) => command.type === "message.dispatch");
     expect(sent).toHaveLength(1);
     expect(sent[0]?.context?.records).toMatchObject([
-      { kind: "response", citation: { text: "Answer" } },
+      { kind: "response", itemId: "multi-reply-assistant-0", citation: { text: "Answer" } },
+      { kind: "response", itemId: "multi-reply-assistant-1", citation: { text: "Answer" } },
     ]);
     const prompt = sent[0]!.text;
     expect(collectAssistantCitations(prompt).map(({ citation }) => citation.text)).toEqual([
@@ -544,7 +546,7 @@ it("keeps replies to several passages of one answer in a single message", async 
       thread.id.slice(0, 5),
     ]);
     expect(prompt).toMatch(
-      /first point.*Assistant quote.*second point.*Assistant quote.*third point/s,
+      /first point.*Assistant quote.*second point.*Assistant quote.*third point.*response.*fourth point/s,
     );
   });
 });

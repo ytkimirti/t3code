@@ -1,3 +1,4 @@
+import { withMessageContext } from "../ChatView.logic";
 import { msg } from "gt-react";
 import { trimMessageText } from "@t3tools/shared/model";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -188,26 +189,26 @@ async function submitQueuedRunEdit(input: {
           attachmentId: uploads[editing.existingAttachments.length + index]?.id ?? attachment.id,
         })),
       })?.records ?? [];
+    const context = {
+      version: 1 as const,
+      records: [
+        ...new Map(
+          [...keptRecords, ...newRecords].map((record) => [record.contextId, record] as const),
+        ).values(),
+      ],
+    };
+    const message = withMessageContext({ text: editText, context });
     const result = await input.editQueuedRun({
       environmentId,
       input: {
         threadId: editing.threadId,
         runId: editing.runId,
-        text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
+        text: restoreAttachmentOnlyBootstrapPrompt(message.text, uploads.length > 0),
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
         edit: {
           messageId: editing.messageId,
           attachments: uploads,
-          context: {
-            version: 1,
-            records: [
-              ...new Map(
-                [...keptRecords, ...newRecords].map(
-                  (record) => [record.contextId, record] as const,
-                ),
-              ).values(),
-            ],
-          },
+          context: message.context ?? context,
         },
       },
     });
