@@ -171,6 +171,35 @@ describe("browser recording", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps updates paused while a preview is recording or saving", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const activity = vi.fn();
+    vi.stubGlobal("desktopBridge", {});
+    vi.stubGlobal("dispatchEvent", activity);
+    const saving = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const saveArtifact = save.getMockImplementation()!;
+    save.mockImplementationOnce(async (tabId) => {
+      started.resolve();
+      await saving.promise;
+      return saveArtifact(tabId);
+    });
+    await startBrowserRecording("video");
+    activity.mockClear();
+    vi.advanceTimersByTime(180_000);
+    expect(activity).toHaveBeenCalled();
+    const stopped = stopBrowserRecording("video");
+    await started.promise;
+    activity.mockClear();
+    vi.advanceTimersByTime(180_000);
+    expect(activity).toHaveBeenCalled();
+    saving.resolve();
+    await stopped;
+    activity.mockClear();
+    vi.advanceTimersByTime(180_000);
+    expect(activity).not.toHaveBeenCalled();
+  });
+
   it("records separate tabs concurrently", async () => {
     const firstThreadRef = {
       environmentId: EnvironmentId.make("environment-recording"),

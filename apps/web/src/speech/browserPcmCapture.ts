@@ -7,6 +7,7 @@ import {
   type VoiceTranscriptionOptions,
 } from "@t3tools/client-runtime/voice-input";
 import * as Schema from "effect/Schema";
+import { holdDesktopActivity } from "../lib/holdDesktopActivity";
 import { requestMicrophone } from "./requestMicrophone";
 import workletUrl from "./pcmWorklet.ts?worker&url";
 import { msg } from "gt-react";
@@ -17,23 +18,6 @@ const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 type PreparedBrowserTranscription = PreparedVoiceTranscription & {
   readonly streaming?: VoiceStreamingSession & { readonly feed: (pcm: Float32Array) => void };
 };
-
-// A voice note or dictation keeps its signal until the result is saved. Retrying
-// a retained recording gets a new signal without opening the microphone again.
-function protectVoiceOperation(signal: AbortSignal) {
-  if (!window.desktopBridge || signal.aborted) return;
-  const active = () => window.dispatchEvent(new Event("fork:activity"));
-  active();
-  const heartbeat = window.setInterval(active, 15_000);
-  signal.addEventListener(
-    "abort",
-    () => {
-      window.clearInterval(heartbeat);
-      active();
-    },
-    { once: true },
-  );
-}
 
 export function createBrowserPcmCapture(
   input: {
@@ -84,7 +68,7 @@ export function createBrowserPcmCapture(
       const captureSignal = signal;
       if (!captureSignal) throw new Error(m(msg("Voice transcription is not prepared.")));
       captureSignal.throwIfAborted();
-      protectVoiceOperation(captureSignal);
+      holdDesktopActivity(captureSignal);
       if (recordingUri) URL.revokeObjectURL(recordingUri);
       recordingUri = null;
       chunks = [];
@@ -238,8 +222,9 @@ export function createBrowserPcmCapture(
             return streaming;
           },
           async transcribe(uri, transcriptionOptions) {
+            // A retry uses retained audio and skips microphone preparation.
             if (transcriptionOptions.signal !== options.signal)
-              protectVoiceOperation(transcriptionOptions.signal);
+              holdDesktopActivity(transcriptionOptions.signal);
             const prepared = await pending;
             return prepared.transcribe(uri, transcriptionOptions);
           },

@@ -8,6 +8,7 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
+import { holdDesktopActivity } from "~/lib/holdDesktopActivity";
 import { previewBridge } from "~/components/preview/previewBridge";
 import { ensureClientSettingsHydrated, getClientSettings } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -538,6 +539,8 @@ export async function startBrowserRecording(
   });
   const startingLifecycle = makeStartingBrowserRecordingLifecycle();
   const releaseSurfaceActivity = acquireBrowserSurfaceActivity(tabId);
+  const activity = new AbortController();
+  holdDesktopActivity(activity.signal);
   const recording: ActiveRecording = {
     tabId,
     serverTabId,
@@ -545,7 +548,10 @@ export async function startBrowserRecording(
     chunks,
     startedAt,
     startupSettled,
-    releaseSurfaceActivity,
+    releaseSurfaceActivity: () => {
+      activity.abort();
+      releaseSurfaceActivity();
+    },
     stream: null,
     recorder: null,
     compositor: null,
