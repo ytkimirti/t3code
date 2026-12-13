@@ -91,7 +91,7 @@ import {
   type RememberedTimelinePosition,
   rememberTimelinePosition,
 } from "./timelineScrollAnchoring";
-import { ForkRewindPicker } from "./ForkRewindPicker";
+import { useInlineRewind } from "./useInlineRewind";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import type { ShortcutMatchContext } from "~/keybindings";
@@ -1629,11 +1629,31 @@ const ConversationTimeline = memo(function ConversationTimeline({
             />
           ))
       : null;
+  const rewind = useInlineRewind({
+    thread: listIdentityKey,
+    rows,
+    listRef,
+    navigate: navigateTimeline,
+    gaps: gapSeamsByRow,
+    history: historyControls,
+    onRewind:
+      canOperateThread &&
+      supportsConversationRollback &&
+      !isWorking &&
+      !isRevertingCheckpoint &&
+      !findActive &&
+      !restoringThreadPosition
+        ? onQuickRewind
+        : undefined,
+  });
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
       <div
-        className="messages-timeline-row-frame"
+        data-rewind-selected={
+          item.kind === "message" && item.message.id === rewind?.id ? "" : undefined
+        }
+        className="messages-timeline-row-frame data-rewind-selected:[&_[data-user-message-bubble]]:outline-2 data-rewind-selected:[&_[data-user-message-bubble]]:-outline-offset-2 data-rewind-selected:[&_[data-user-message-bubble]]:outline-ring"
         onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
@@ -1652,6 +1672,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     </TimelineRowCtx>
   );
   const listExtraData = {
+    rewindId: rewind?.id,
     identity: listIdentityKey,
     rowCount: rows.length,
     sharedState,
@@ -1725,24 +1746,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
   return (
     <TooltipProvider>
       {activityAnnouncer}
-      {onQuickRewind &&
-      canOperateThread &&
-      supportsConversationRollback &&
-      !isWorking &&
-      !isRevertingCheckpoint ? (
-        <ForkRewindPicker
-          key={listIdentityKey}
-          rows={rows}
-          onRewind={onQuickRewind}
-          history={historyControls}
-          timestampFormat={timestampFormat}
-        />
-      ) : null}
       <MarkdownFindContext value={findActive}>
         <TimelineRowActivityCtx value={activityState}>
           <TooltipScrollDismissArea
             ref={attachTimelineViewportElement}
-            className="relative h-full min-h-0"
+            className={cn("relative h-full min-h-0", rewind && "flex flex-col")}
             data-assistant-citation-viewport="true"
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.
             data-thread-find-highlights={findActive ? "" : undefined}
@@ -1760,6 +1768,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 {...(readFromHere ? { readFromHere } : {})}
               />
             ) : null}
+            {rewind?.hint}
             <LegendList<MessagesTimelineRow>
               ref={setTimelineList}
               data={rows}

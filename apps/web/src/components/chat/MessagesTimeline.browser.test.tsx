@@ -333,11 +333,21 @@ it("opens Edit on the first destination prompt and only offers a conversation re
   const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   try {
     await userEvent.keyboard("{Control>}{Shift>}r{/Shift}{/Control}");
-    const picker = page.getByRole("dialog", { name: "Edit from here" });
-    await expect.element(picker).toBeVisible();
-    await userEvent.keyboard("{ArrowDown}{Enter}");
+    const selected = () =>
+      screen.container
+        .querySelector("[data-rewind-selected] [data-message-id]")
+        ?.getAttribute("data-message-id");
+    await expect.poll(selected).toBe("later");
+    await userEvent.keyboard("k");
+    await expect.poll(selected).toBe("destination");
+    await userEvent.keyboard("j");
+    await expect.poll(selected).toBe("later");
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(selected).toBeUndefined();
+    expect(onConfirm).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Control>}{Shift>}r{/Shift}{/Control}{ArrowUp}{Enter}");
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(1, MessageId.make("destination"), false);
-    await expect.element(picker).not.toBeInTheDocument();
+    await expect.poll(selected).toBeUndefined();
   } finally {
     platform.mockRestore();
   }
@@ -349,6 +359,49 @@ it("opens Edit on the first destination prompt and only offers a conversation re
     .not.toBeInTheDocument();
   await page.getByRole("button", { name: "Revert and keep changes" }).click();
   expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false);
+});
+
+it("loads a missing predecessor and follows older prompts in the timeline without a dialog", async () => {
+  const runs = ["one", "two", "three"].map((id) => RunId.make(id));
+  const entries = runs.map((runId) => message(runId, { runId, inputIntent: "turn_start" }, runId));
+  entries.push(message("latest reply", { role: "assistant" }, "reply"));
+  const onConfirm = vi.fn();
+  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  onTestFinished(() => platform.mockRestore());
+  const props = baseProps();
+  function PagedChat() {
+    const [count, setCount] = useState(1);
+    return (
+      <MessagesTimeline
+        {...props}
+        timelineEntries={entries.slice(-count)}
+        supportsConversationRollback
+        canOperateThread
+        onQuickRewind={onConfirm}
+        availableRevertTurnCounts={new Map(runs.map((id, i) => [id, i + 1]))}
+        historyControls={{
+          hasMoreHistory: count < entries.length,
+          loading: false,
+          error: null,
+          onLoadEarlier: () => setCount((n) => n + 1),
+        }}
+      />
+    );
+  }
+  await using screen = await renderElement(<PagedChat />);
+  const selected = () =>
+    screen.container
+      .querySelector("[data-rewind-selected] [data-message-id]")
+      ?.getAttribute("data-message-id");
+  await userEvent.keyboard("{Control>}{Shift>}r{/Shift}{/Control}");
+  await expect.element(page.getByText("Load earlier turns", { exact: true }).last()).toBeVisible();
+  await userEvent.keyboard("k");
+  await expect.poll(selected).toBe("three");
+  await userEvent.keyboard("k");
+  await expect.poll(selected).toBe("two");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await userEvent.keyboard("{Enter}");
+  expect(onConfirm).toHaveBeenCalledExactlyOnceWith(1, MessageId.make("two"), false);
 });
 
 describe("MessagesTimeline work rows", () => {
