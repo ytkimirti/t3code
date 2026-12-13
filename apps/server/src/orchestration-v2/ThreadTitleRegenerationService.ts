@@ -2,6 +2,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
+  restoreAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
 import {
   CommandId,
@@ -88,11 +89,9 @@ function failureMessage(cause: Cause.Cause<unknown>): string {
 }
 
 function isVoicePrompt(message: OrchestrationV2ConversationMessage) {
-  return (
-    message.attachments.some((file) => file.mimeType.startsWith("audio/")) &&
-    (isAttachmentOnlyBootstrapPrompt(message.text) ||
-      !replaceComposerContextReferences(message.text, () => "").trim())
-  );
+  if (!message.attachments.some((file) => file.mimeType.startsWith("audio/"))) return false;
+  const text = replaceComposerContextReferences(message.text, () => "");
+  return isAttachmentOnlyBootstrapPrompt(restoreAttachmentOnlyBootstrapPrompt(text, true));
 }
 
 const make = Effect.gen(function* () {
@@ -177,24 +176,25 @@ const make = Effect.gen(function* () {
     requestId: CommandId,
   ) {
     const { threadId, runId } = prompt;
+    if (runId === null) return undefined;
     const isReply = (message: OrchestrationV2ConversationMessage) =>
       message.role === "assistant" &&
       !message.streaming &&
       message.text.trim() !== "" &&
-      (runId === null || message.runId === runId);
+      message.runId === runId;
     // Subscribe from before the snapshot so even a fast reply cannot be missed.
     const afterSequence = yield* threads.getThreadEventSequence(threadId);
     const read = threads.getThreadRecords(threadId, ["messages", "runs"], {
       messageRoles: ["assistant"],
-      ...(runId === null ? {} : { messageRunIds: [runId], runIds: [runId] }),
+      messageRunIds: [runId],
+      runIds: [runId],
     });
     let snapshot = yield* read;
     if (
       !snapshot.messages.some(isReply) &&
       snapshot.thread.titleRegeneration?.requestId === requestId &&
-      !snapshot.runs.some(
-        (run) => run.id === runId && ThreadManagementService.isTerminalRunStatus(run.status),
-      )
+      snapshot.thread.archivedAt === null &&
+      snapshot.runs.some((run) => !ThreadManagementService.isTerminalRunStatus(run.status))
     ) {
       yield* threads.streamStoredEventsFrom({ threadId, afterSequence }).pipe(
         Stream.filter(
@@ -205,10 +205,10 @@ const make = Effect.gen(function* () {
               ThreadManagementService.isTerminalRunStatus(event.payload.status)) ||
             (event.type === "thread.metadata-updated" &&
               event.payload.titleRegeneration?.requestId !== requestId) ||
+            event.type === "thread.archived" ||
             event.type === "thread.deleted",
         ),
         Stream.runHead,
-        Effect.timeoutOption("90 seconds"),
       );
       snapshot = yield* read;
     }
@@ -250,7 +250,7 @@ const make = Effect.gen(function* () {
           const reply = yield* voiceTitleSource(message, input.requestId);
           if (!reply) return { status: "unchanged" as const };
           context = { message: reply, attachments: [] };
-        } else
+        } else {
           context =
             message === undefined
               ? { message: "", attachments: [] }
@@ -258,6 +258,7 @@ const make = Effect.gen(function* () {
                   message: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
                   attachments: message.attachments,
                 };
+        }
       } else {
         context = formatThreadTitleContext(
           projection.messages.filter((message) => !message.streaming),

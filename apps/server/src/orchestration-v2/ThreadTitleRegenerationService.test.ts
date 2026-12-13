@@ -565,9 +565,9 @@ describe("ThreadTitleRegenerationService", () => {
     }),
   );
 
-  it.effect(
-    "titles voice prompts from the first finished reply without sending the recording again",
-    () =>
+  it.effect.each(["", "Ultrathink:\n"] as const)(
+    "titles voice prompts with prefix %j from the first finished reply without resending the recording",
+    (prefix) =>
       Effect.gen(function* () {
         const harness = makeHarness();
         yield* Effect.gen(function* () {
@@ -575,7 +575,7 @@ describe("ThreadTitleRegenerationService", () => {
           const threads = yield* ThreadManagement.ThreadManagementService;
           const sink = yield* EventSink.EventSinkV2;
           const threadId = yield* createThread({ command: "voice:create", thread: "voice" });
-          const text = "[Voice-7s.wav](t3-context://v1/file/file_recording)";
+          const text = `${prefix}[Voice-7s.wav](t3-context://v1/file/file_recording)`;
           const audio = {
             type: "file",
             id: "recording",
@@ -620,7 +620,7 @@ describe("ThreadTitleRegenerationService", () => {
                 },
               ],
             });
-            yield* TestClock.adjust("1 second");
+            yield* TestClock.adjust(streaming ? "3 minutes" : "1 second");
             if (streaming) assert.isEmpty(harness.generateThreadTitle.mock.calls);
           }
           yield* Fiber.join(fiber);
