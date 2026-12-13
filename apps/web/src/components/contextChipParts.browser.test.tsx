@@ -61,6 +61,17 @@ describe("FileChip", () => {
 });
 
 describe("ImageChipButton", () => {
+  it("shows a screenshot's position in the voice clip in the message", async () => {
+    const name = "Screenshot 73.2s into Voice-10-02-01.449.png";
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <ImageChipButton name={name} size="1 KB" />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(screen.getByRole("button", { name: `Image attachment, ${name}, 1 KB` }))
+      .toHaveTextContent("1:13.2");
+  });
   it("keeps the upload status in its accessible label", async () => {
     await using screen = await render(
       <AppAtomRegistryProvider>

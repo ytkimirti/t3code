@@ -85,6 +85,7 @@ import {
 } from "./lib/composerContextReferences";
 import {
   fileContextReference,
+  imageContextReference,
   previewAnnotationContextId,
   previewAnnotationContextReference,
   reviewCommentContextId,
@@ -711,7 +712,11 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     interactionMode: ProviderInteractionMode | null | undefined,
   ) => void;
-  addImage: (threadRef: ComposerThreadTarget, image: ComposerImageAttachment) => boolean;
+  addImage: (
+    threadRef: ComposerThreadTarget,
+    image: ComposerImageAttachment,
+    options?: { insertInline?: boolean },
+  ) => boolean;
   addImages: (
     threadRef: ComposerThreadTarget,
     images: ComposerImageAttachment[],
@@ -3710,7 +3715,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
-        addImage: (threadRef, image) => {
+        addImage: (threadRef, image, options) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef);
           const threadId = resolveComposerThreadId(get(), threadRef);
           if (!threadKey || !threadId) {
@@ -3720,7 +3725,15 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             typeof threadRef === "string" ? DraftId.make(threadKey) : threadRef,
             [image],
           );
-          return acceptedIds.includes(image.id);
+          if (!acceptedIds.includes(image.id)) return false;
+          if (options?.insertInline) {
+            const reference = imageContextReference(image);
+            if (!contextInsertionHandlers.get(threadKey)?.([reference])) {
+              const prompt = get().getComposerDraft(threadRef)?.prompt ?? "";
+              get().setPrompt(threadRef, appendInlineContextReference(prompt, reference));
+            }
+          }
+          return true;
         },
         addImages: (threadRef, images, options) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";

@@ -1,6 +1,12 @@
 import { msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, LockKeyholeIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
+import {
+  composerTargetKey,
+  type ComposerThreadTarget,
+  useComposerDraftStore,
+} from "../../composerDraftStore";
+import { setVoiceSnapShotReader, voiceSnapShotSeconds } from "../../lib/desktopSnapShot";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { m } from "../../i18n/messages";
 import { useThreadPopoutStore } from "../../threadPopoutStore";
@@ -42,9 +48,10 @@ function listenForStop(signal: AbortSignal) {
   signal.addEventListener("abort", unsubscribe, { once: true });
 }
 
-function voiceFile(samples: Float32Array) {
+function voiceFile(samples: Float32Array, clip: string, offsets: number[]) {
   // The capture worklet delivers mono 16 kHz floats. Write a lossless PCM16 WAV.
-  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const dataEnd = 44 + samples.length * 2;
+  const buffer = new ArrayBuffer(dataEnd + (offsets.length ? 12 + offsets.length * 24 : 0));
   const view = new DataView(buffer);
   const tag = (at: number, value: string) =>
     new Uint8Array(buffer, at, 4).set(new TextEncoder().encode(value));
@@ -60,17 +67,27 @@ function voiceFile(samples: Float32Array) {
   view.setUint16(32, 2, true);
   view.setUint16(34, 16, true);
   tag(36, "data");
-  view.setUint32(40, buffer.byteLength - 44, true);
+  view.setUint32(40, dataEnd - 44, true);
   for (let index = 0; index < samples.length; index++) {
     const sample = Math.max(-1, Math.min(1, samples[index]!));
     view.setInt16(44 + index * 2, Math.round(sample * (sample < 0 ? 32768 : 32767)), true);
   }
+  // RIFF cue points follow the audio, so readers that only understand PCM can ignore them.
+  if (offsets.length) {
+    tag(dataEnd, "cue ");
+    view.setUint32(dataEnd + 4, 4 + offsets.length * 24, true);
+    view.setUint32(dataEnd + 8, offsets.length, true);
+    offsets.forEach((seconds, index) => {
+      const at = dataEnd + 12 + index * 24;
+      const sample = Math.min(samples.length - 1, Math.round(seconds * 16_000));
+      view.setUint32(at, index + 1, true);
+      view.setUint32(at + 4, sample, true);
+      tag(at + 8, "data");
+      view.setUint32(at + 20, sample, true);
+    });
+  }
   const duration = Math.ceil(samples.length / 16_000);
-  return new File(
-    [buffer],
-    `Voice-${duration}s-${new Date().toISOString().slice(11, 23).replaceAll(":", "-")}.wav`,
-    { type: "audio/wav" },
-  );
+  return new File([buffer], `Voice-${duration}s-${clip}.wav`, { type: "audio/wav" });
 }
 
 type Note = {
@@ -148,17 +165,19 @@ function RecordingPill({ note, level }: { note: Note; level: number }) {
 }
 
 export function ForkVoiceNote({
-  draftKey,
+  draftTarget,
   onAttach,
   ownsShortcut,
   enabled,
 }: {
-  draftKey: string;
+  draftTarget: ComposerThreadTarget;
   enabled: boolean;
   ownsShortcut: () => boolean;
   onAttach: (file: File) => Promise<void>;
 }) {
   const view = useOwnerWindow();
+  const draftKey = composerTargetKey(draftTarget);
+  const readTarget = useStableCallback(() => draftTarget);
   const canStart = useStableCallback(
     () => enabled && ownsShortcut() && !view.document.querySelector('[aria-modal="true"]'),
   );
@@ -171,16 +190,20 @@ export function ForkVoiceNote({
     let current: Note | null = null;
     let lastTap = -Infinity;
     const start = (locked: boolean) => {
+      const target = readTarget();
+      const clip = new Date().toISOString().slice(11, 23).replaceAll(":", "-");
       const abort = new AbortController();
       const { signal } = abort;
       let finishing = false;
       let limitTimer: number | undefined;
+      const captures: Promise<void>[] = [];
       const cancel = () => {
         if (signal.aborted) return;
         abort.abort();
         window.clearTimeout(limitTimer);
         capture.cancelRecording();
         if (recorder.uri) capture.deleteRecording(recorder.uri);
+        setVoiceSnapShotReader(undefined);
         recording = null;
         current = null;
         lastTap = -Infinity;
@@ -208,7 +231,20 @@ export function ForkVoiceNote({
           fail(m(msg("No audio was recorded. Try again.")));
           return;
         }
-        await attach(voiceFile(samples));
+        // The last selection may still be compressing when the user stops the note.
+        // Never strand a recording if the desktop bridge goes away during a capture.
+        if (captures.length) {
+          const timeout = Promise.withResolvers<void>();
+          const timer = window.setTimeout(timeout.resolve, 5_000);
+          await Promise.race([Promise.all(captures), timeout.promise]);
+          window.clearTimeout(timer);
+          if (signal.aborted) return;
+        }
+        const images = useComposerDraftStore.getState().getComposerDraft(target)?.images ?? [];
+        const offsets = images
+          .map((image) => voiceSnapShotSeconds(image.name, clip))
+          .filter((offset) => offset !== null);
+        await attach(voiceFile(samples, clip, offsets));
         cancel();
       };
       const finish = () => {
@@ -218,6 +254,7 @@ export function ForkVoiceNote({
           return;
         }
         finishing = true;
+        setVoiceSnapShotReader(undefined);
         void save().catch(() => fail(m(msg("Unable to add to chat"))));
       };
       const capture = createBrowserPcmCapture({
@@ -236,6 +273,15 @@ export function ForkVoiceNote({
         .then(() => {
           if (signal.aborted) return;
           recorder.record();
+          setVoiceSnapShotReader(() => {
+            const { promise, resolve } = Promise.withResolvers<void>();
+            captures.push(promise);
+            return {
+              target,
+              name: `Screenshot ${(capture.recordedSamples() / 16_000).toFixed(1)}s into Voice-${clip}.png`,
+              settled: resolve,
+            };
+          });
           limitTimer = window.setTimeout(finish, limit * 1_000);
           current = { locked, startedAt: Date.now(), cancel, finish };
           setNote(current);
@@ -326,7 +372,7 @@ export function ForkVoiceNote({
       view.removeEventListener("blur", blur);
       current?.cancel();
     };
-  }, [draftKey, attach, canStart, view]);
+  }, [draftKey, readTarget, attach, canStart, view]);
 
   if (!note) return null;
   return (

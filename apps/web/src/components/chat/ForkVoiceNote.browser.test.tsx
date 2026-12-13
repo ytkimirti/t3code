@@ -2,6 +2,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
+import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { readVoiceSnapShot } from "../../lib/desktopSnapShot";
 import { ForkVoiceNote } from "./ForkVoiceNote";
 import { pendingDraftWork } from "./pendingDraftWork";
 
@@ -37,11 +39,16 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   const background = vi.fn(async (_file: File) => {});
   const view = (draft: string, enabled = true) => (
     <>
-      <ForkVoiceNote ownsShortcut={() => false} enabled draftKey="main" onAttach={background} />
+      <ForkVoiceNote
+        ownsShortcut={() => false}
+        enabled
+        draftTarget={DraftId.make("main")}
+        onAttach={background}
+      />
       <ForkVoiceNote
         ownsShortcut={() => true}
         enabled={enabled}
-        draftKey={draft}
+        draftTarget={DraftId.make(draft)}
         onAttach={attach}
       />
     </>
@@ -61,17 +68,48 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   expect(mic).not.toHaveBeenCalled();
   await start("F17");
   window.dispatchEvent(new Event("blur"));
+  const shot = readVoiceSnapShot()!;
+  expect(shot.target).toBe("a");
+  expect(shot.name).toMatch(/^Screenshot \d+\.\ds into Voice-/);
+  const store = useComposerDraftStore.getState();
   key("c", true);
   await screen.rerender(view("a", false));
   expect(attach).not.toHaveBeenCalled();
   expect(pendingDraftWork.has("a")).toBe(true);
   key();
+  expect(readVoiceSnapShot()).toBeUndefined();
+  const stream = await mic.mock.results[0]!.value;
+  await vi.waitFor(() => expect(stream.getTracks()[0]!.readyState).toBe("ended"));
+  expect(attach).not.toHaveBeenCalled();
+  store.addImages(shot.target, [
+    {
+      type: "image",
+      id: "shot",
+      name: shot.name,
+      mimeType: "image/png",
+      sizeBytes: 1,
+      previewUrl: "blob:shot",
+      file: new File(["a"], shot.name),
+    },
+  ]);
+  shot.settled();
   await vi.waitFor(() => expect(attach).toHaveBeenCalledOnce());
   await screen.rerender(view("a"));
   const file = attach.mock.calls[0]![0];
   expect(file.type).toBe("audio/wav");
   expect(file.name).toMatch(/^Voice-\d+s-\d\d-\d\d-\d\d\.\d{3}\.wav$/);
+  expect(shot.name).toContain(file.name.slice(-16, -4));
   const bytes = await file.arrayBuffer();
+  const wav = new DataView(bytes);
+  const cue = 44 + wav.getUint32(40, true);
+  expect(new TextDecoder().decode(bytes.slice(cue, cue + 4))).toBe("cue ");
+  expect(wav.getUint32(cue + 8, true)).toBe(1);
+  expect(wav.getUint32(cue + 32, true)).toBe(
+    Math.round(parseFloat(shot.name.split(" ")[1]!) * 16_000),
+  );
+  const decoded = await context.decodeAudioData(bytes.slice(0));
+  expect(decoded.duration).toBeCloseTo((cue - 44) / 32_000, 3);
+  store.removeImage(shot.target, "shot");
   expect(new TextDecoder().decode(bytes.slice(0, 4))).toBe("RIFF");
   expect(new DataView(bytes).getUint32(24, true)).toBe(16000);
   expect(new Int16Array(bytes, 44).some((sample) => Math.abs(sample) > 100)).toBe(true);

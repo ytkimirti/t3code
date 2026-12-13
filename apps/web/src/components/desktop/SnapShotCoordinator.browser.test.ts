@@ -118,6 +118,7 @@ describe("open question delivery", () => {
       );
       const store = useComposerDraftStore.getState();
       expect(store.getComposerDraft(first)?.images.map(({ id }) => id)).toEqual([capture.id]);
+      expect(store.getComposerDraft(first)?.prompt).toBe("");
       expect(store.getComposerDraft(threadRef)?.images ?? []).toHaveLength(0);
       expect(acknowledgeSnapShot).toHaveBeenCalledExactlyOnceWith(capture.id);
       const repeat = hydrateImagesFromPersisted([{ ...capture, id: "repeat" }]);
@@ -154,6 +155,8 @@ describe("durable snapshot delivery", () => {
         readSnapShot: async () => capture,
         acknowledgeSnapShot,
       } as unknown as DesktopBridge;
+      const store = useComposerDraftStore.getState();
+      store.setPrompt(target, "fix this");
       const write = storage.setItem.getMockImplementation()!;
       storage.setItem.mockImplementation(() => {
         throw new Error("QuotaExceededError");
@@ -179,6 +182,9 @@ describe("durable snapshot delivery", () => {
         storage.setItem.mockImplementation(write);
         await deliverSnapShot(bridge, capture, () => target);
         expect(acknowledgeSnapShot).toHaveBeenCalledExactlyOnceWith(capture.id);
+        expect(store.getComposerDraft(target)?.prompt).toMatch(
+          /^fix this !\[window.png\]\([^)]*\) $/,
+        );
         expect(useComposerDraftStore.getState().getComposerDraft(target)?.images).toHaveLength(1);
         expect(
           useComposerDraftStore.getState().getComposerDraft(target)?.persistedAttachments,

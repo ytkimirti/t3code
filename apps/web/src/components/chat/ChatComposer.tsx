@@ -3810,6 +3810,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const insertContextReferencesAtCaret = (
     references: ReadonlyArray<ComposerContextReference>,
   ): boolean =>
+    !(pendingUserInputs.length > 0 && references.some((ref) => ref.kind === "image")) &&
     insertComposerText(`${references.map(formatInlineContextReference).join(" ")} `, "cursor", {
       ensureLeadingBoundary: true,
     });
@@ -4923,7 +4924,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     '[inert], [data-chat-column-maximized-away="true"]',
                   )
                 }
-                draftKey={composerDraftTargetKey}
+                draftTarget={composerDraftTarget}
                 enabled={
                   canOperateThread &&
                   canInsertComposerText &&

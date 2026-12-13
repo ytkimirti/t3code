@@ -171,6 +171,7 @@ export function createBrowserPcmCapture(
 
   return {
     recorder,
+    recordedSamples: () => chunks.reduce((total, chunk) => total + chunk.length, 0),
     cancelRecording: cleanupCapture,
     deleteRecording: (uri: string) => {
       URL.revokeObjectURL(uri);

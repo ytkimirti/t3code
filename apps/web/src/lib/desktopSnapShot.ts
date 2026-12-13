@@ -1,4 +1,27 @@
 import type { DesktopBridge } from "@t3tools/contracts";
+import type { ComposerThreadTarget } from "../composerDraftStore";
+
+// Pop-outs share the renderer, but the recording can belong to a different chat than the route.
+export interface VoiceSnapShot {
+  target: ComposerThreadTarget;
+  name: string;
+  settled: () => void;
+}
+let voiceSnapShot: (() => VoiceSnapShot) | undefined;
+
+export function setVoiceSnapShotReader(reader: (() => VoiceSnapShot) | undefined) {
+  voiceSnapShot = reader;
+}
+
+export function readVoiceSnapShot() {
+  return voiceSnapShot?.();
+}
+
+export function voiceSnapShotSeconds(name: string, clip?: string) {
+  const match =
+    /^Screenshot (\d+\.\d)s into Voice-(\d\d-\d\d-\d\d\.\d{3})\.(?:png|jpe?g|webp)$/.exec(name);
+  return match && (clip === undefined || match[2] === clip) ? Number(match[1]) : null;
+}
 
 const SNAP_SHOT_FOCUS_EVENT = "t3code:focus-composer";
 
