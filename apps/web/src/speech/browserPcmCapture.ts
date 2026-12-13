@@ -67,6 +67,20 @@ export function createBrowserPcmCapture(
       const captureSignal = signal;
       if (!captureSignal) throw new Error(m(msg("Voice transcription is not prepared.")));
       captureSignal.throwIfAborted();
+      // Both dictation and voice notes release this signal after saving, not at mic stop.
+      if (window.desktopBridge) {
+        const active = () => window.dispatchEvent(new Event("fork:activity"));
+        active();
+        const heartbeat = window.setInterval(active, 15_000);
+        captureSignal.addEventListener(
+          "abort",
+          () => {
+            window.clearInterval(heartbeat);
+            active();
+          },
+          { once: true },
+        );
+      }
       if (recordingUri) URL.revokeObjectURL(recordingUri);
       recordingUri = null;
       chunks = [];

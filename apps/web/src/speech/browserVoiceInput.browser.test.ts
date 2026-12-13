@@ -8,7 +8,7 @@ import {
 import { decodeSpeechPcmRequest } from "@t3tools/shared/speech";
 import { expect, it, vi } from "vite-plus/test";
 
-import { stubGlobal } from "../../test/render";
+import { fakeTimers, stubGlobal } from "../../test/render";
 import { createBrowserPcmCapture } from "./browserPcmCapture";
 import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 
@@ -192,6 +192,42 @@ it("retains all PCM until stop, retries batch audio, and captures preferences be
   expect(requests).toHaveLength(2);
   expect(platform.recorder.uri).toBeNull();
 });
+
+it.each(["dictation", "voice note"])(
+  "keeps Mac updates paused through %s and saving",
+  async (kind) => {
+    using _microphone = capture();
+    using _desktop = stubGlobal("desktopBridge", {});
+    const activity = vi.fn();
+    const abort = new AbortController();
+    const platform = createBrowserPcmCapture(
+      { getMicrophoneId: () => "", onLevel() {}, onError() {} },
+      kind === "dictation" ? async () => ({ locale: "en", transcribe: async () => "" }) : undefined,
+    );
+    window.addEventListener("fork:activity", activity);
+    using _timers = fakeTimers();
+    try {
+      if (kind === "dictation") await platform.transcriber.prepare({ signal: abort.signal });
+      await platform.recorder.prepareToRecordAsync(abort.signal);
+      platform.recorder.record();
+      activity.mockClear();
+      vi.advanceTimersByTime(150_000);
+      expect(activity).toHaveBeenCalledTimes(10);
+      await platform.recorder.stop();
+      activity.mockClear();
+      vi.advanceTimersByTime(15_000);
+      expect(activity).toHaveBeenCalledOnce();
+      abort.abort();
+      activity.mockClear();
+      vi.advanceTimersByTime(150_000);
+      expect(activity).not.toHaveBeenCalled();
+    } finally {
+      abort.abort();
+      window.removeEventListener("fork:activity", activity);
+      platform.cancelRecording();
+    }
+  },
+);
 
 it("streams the opening audio in order when the destination becomes ready during capture", async () => {
   using microphone = capture();

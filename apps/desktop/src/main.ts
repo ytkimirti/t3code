@@ -15,6 +15,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -102,12 +103,6 @@ const layerDesktopEnvironment = Layer.unwrap(
     );
     const platform = yield* HostProcess.Platform;
     const processArch = yield* HostProcess.Architecture;
-    if (platform === "darwin" && Electron.app.isPackaged) {
-      const file = `${NodeOS.homedir()}/.local/state/t3-mac-activity`;
-      trackForkActivity(Electron.app, Electron.ipcMain, Date.now, (time) => {
-        NodeFS.writeFile(file, `${process.pid} ${time}\n`, { mode: 0o600 }, () => {});
-      });
-    }
     return DesktopEnvironment.layer({
       dirname: __dirname,
       homeDirectory: NodeOS.homedir(),
@@ -262,9 +257,19 @@ const layerDesktopApplicationRuntime = layerDesktopApplication.pipe(
 
 // Pre-ready setup and Clerk must not yield before Clerk registers its scheme.
 const layerDesktopRuntime = layerDesktopClerk.pipe(
-  Layer.flatMap((clerkContext) =>
-    layerDesktopApplicationRuntime.pipe(Layer.provideMerge(Layer.succeedContext(clerkContext))),
-  ),
+  Layer.flatMap((clerkContext) => {
+    // Only the instance that acquired the app lock can update the activity stamp.
+    const environment = Context.get(clerkContext, DesktopEnvironment.DesktopEnvironment);
+    if (environment.platform === "darwin" && environment.isPackaged) {
+      const file = `${environment.homeDirectory}/.local/state/t3-mac-activity`;
+      trackForkActivity(Electron.app, Electron.ipcMain, Date.now, (time) => {
+        NodeFS.writeFile(file, `${process.pid} ${time}\n`, { mode: 0o600 }, () => {});
+      });
+    }
+    return layerDesktopApplicationRuntime.pipe(
+      Layer.provideMerge(Layer.succeedContext(clerkContext)),
+    );
+  }),
   Layer.provideMerge(DesktopPreReadyPlatform.layer),
 );
 

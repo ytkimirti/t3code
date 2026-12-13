@@ -219,18 +219,6 @@ export function ForkVoiceNote({
       const clip = new Date().toISOString().slice(11, 23).replaceAll(":", "-");
       const abort = new AbortController();
       const { signal } = abort;
-      // A background voice note can outlast the Mac updater's idle window.
-      const active = () => window.dispatchEvent(new Event("fork:activity"));
-      active();
-      const heartbeat = window.setInterval(active, 15_000);
-      signal.addEventListener(
-        "abort",
-        () => {
-          window.clearInterval(heartbeat);
-          active();
-        },
-        { once: true },
-      );
       let limitTimer: number | undefined;
       const captures = new Map<string, { offset: number; ready: Promise<void> }>();
       const cancel = () => {
