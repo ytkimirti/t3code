@@ -336,7 +336,7 @@ describe("web server config subscription options", () => {
   it("enables on-demand provider catalogs, digests, and status deltas for web and desktop", () => {
     expect(WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS).toMatchObject({
       usageLimitSources: true,
-      hostPressure: true,
+      hostPressure: false,
       usageLimitsCommand: true,
       providerCatalogsOnDemand: true,
       providerCatalogDigests: true,
