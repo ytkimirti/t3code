@@ -21,6 +21,7 @@ import {
 } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
@@ -299,7 +300,15 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
       source && captureAssistantTextSelection(source, source.ownerDocument.getSelection());
     const opening =
       selected?.selector ?? captureAssistantMessageOpening(source ?? null, message.text);
-    if (!opening || opening.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH) return;
+    if (!opening) return;
+    if (opening.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH) {
+      toastManager.add({
+        type: "error",
+        title: gt`Shorten selection`,
+        description: gt`Use ${{ max: ASSISTANT_CITATION_MAX_TEXT_LENGTH }} characters or fewer.`,
+      });
+      return;
+    }
     onReplyToResponse(
       responseContextRecord({
         citation: { version: 1, ...threadRef, messageId: message.id, ...opening },
