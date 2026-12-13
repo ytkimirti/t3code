@@ -13,10 +13,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";
 import {
+  composerTargetKey,
   DraftId,
   hydrateImagesFromPersisted,
   useComposerDraftStore,
 } from "../../composerDraftStore";
+import { snapShotEditors } from "../../lib/desktopSnapShot";
+import { useThreadPopoutStore } from "../../threadPopoutStore";
 import { useHandleNewThread } from "../../hooks/useHandleNewThread";
 import {
   __resetClientSettingsPersistenceForTests,
@@ -273,6 +276,28 @@ describe("snapshot destination ownership", () => {
       },
     });
     await using screen = await render(createElement(SnapShotCoordinator));
+    const popout = scopeThreadRef(environmentId, ThreadId.make("popout"));
+    const dispose = vi.fn();
+    const selection = vi.fn(() => ({ insert: () => true, dispose }));
+    const main = vi.fn();
+    const original = useThreadPopoutStore.getState();
+    snapShotEditors.set(composerTargetKey(popout), selection);
+    snapShotEditors.set(draftId, main);
+    try {
+      useThreadPopoutStore.setState({
+        workingKey: "popout",
+        popouts: [{ key: "popout", threadRef: popout } as (typeof original.popouts)[number]],
+      });
+      await act(async () => receive?.({ type: "requested", id: capture.id }));
+      expect(selection).toHaveBeenCalledOnce();
+      expect(main).not.toHaveBeenCalled();
+      await act(async () => receive?.({ type: "cancelled", id: capture.id }));
+      expect(dispose).toHaveBeenCalledOnce();
+    } finally {
+      snapShotEditors.delete(composerTargetKey(popout));
+      snapShotEditors.delete(draftId);
+      useThreadPopoutStore.setState(original);
+    }
     await act(async () => receive?.({ type: "requested", id: capture.id }));
 
     store.clearComposerContent(draftId);

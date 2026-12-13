@@ -40,6 +40,7 @@ import {
   updateSnapShotAnimationSource,
   waitForSnapShotAnimationDestination,
 } from "../../lib/snapShotAnimation";
+import { useThreadPopoutStore } from "../../threadPopoutStore";
 import { resizeSnapShotSource } from "../../lib/snapShotSource";
 import { playSnapShotSound } from "../../lib/snapShotSound";
 import {
@@ -60,6 +61,7 @@ type CaptureTarget = DraftId | ScopedThreadRef;
 type PendingCapture = {
   insertion: ComposerAttachmentInsertion | undefined;
   voice: VoiceSnapShot | undefined;
+  timer: number;
 };
 type CaptureFailure = "missing-project" | "delivery";
 
@@ -284,10 +286,19 @@ export function SnapShotCoordinator() {
   const pendingRef = useRef(new Map<string, PendingCapture>());
   const settle = (id: string) => {
     const pending = pendingRef.current.get(id);
-    pending?.insertion?.dispose();
-    pending?.voice?.settled();
+    if (!pending) return;
+    window.clearTimeout(pending.timer);
+    pending.insertion?.dispose();
+    pending.voice?.settled();
     pendingRef.current.delete(id);
   };
+  const releasePending = useEffectEvent(() => {
+    for (const id of pendingRef.current.keys()) settle(id);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release editor listeners on unmount or when capture is disabled
+  useEffect(() => {
+    if (enabled) return () => releasePending();
+  }, [enabled]);
   const questionPinsRef = useRef(new Map<string, DraftId | null>());
   const targetResolutionRef = useRef<Promise<CaptureTarget | null> | null>(null);
   const drainingRef = useRef<Promise<void> | null>(null);
@@ -478,8 +489,10 @@ export function SnapShotCoordinator() {
           // Pin the audio position before the region picker opens, not when the drag ends.
           const voice = readVoiceSnapShot(event.id);
           const current = readSettledTarget(readLastRouteTarget());
+          const { popouts, workingKey } = useThreadPopoutStore.getState();
           const target =
             voice?.target ??
+            popouts.find((popout) => popout.key === workingKey)?.threadRef ??
             (current ? resolveExistingSnapShotTarget(current, routeThreadRef) : null);
           // Creating a new draft would navigate the renderer before a self-capture finishes.
           if (target) {
@@ -490,7 +503,9 @@ export function SnapShotCoordinator() {
               target,
             );
             const insertion = snapShotEditors.get(composerTargetKey(pinned))?.();
-            pendingRef.current.set(event.id, { insertion, voice });
+            // The desktop bridge can go away while the picker owns the screen.
+            const timer = window.setTimeout(() => settle(event.id), 6 * 60_000);
+            pendingRef.current.set(event.id, { insertion, voice, timer });
             void resolveSnapShotDeliveryTarget(captureTargetsRef.current, event.id, () =>
               Promise.resolve(target),
             );

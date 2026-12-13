@@ -70,7 +70,7 @@ describe("ImageChipButton", () => {
     );
     await expect
       .element(screen.getByRole("button", { name: `Image attachment, ${name}, 1 KB` }))
-      .toHaveTextContent("1:13.2 · 10:02:01");
+      .toHaveTextContent("1:13.2 · 10:02:01.449");
   });
   it("keeps the upload status in its accessible label", async () => {
     await using screen = await render(
