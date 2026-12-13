@@ -265,7 +265,7 @@ const layerDesktopRuntime = layerDesktopClerk.pipe(
       const insights = `${environment.homeDirectory}/.local/state/t3-insights`;
       const enabled = () => NodeFS.existsSync(`${insights}/enabled`);
       Electron.ipcMain.handle("fork:insights-enabled", enabled);
-      const counts = insightCounts();
+      const counts = insightCounts(enabled);
       let minute = 0;
       const flush = () => {
         const counters = counts.flush();

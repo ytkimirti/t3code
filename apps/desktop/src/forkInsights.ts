@@ -30,11 +30,11 @@ const events = new Set([
   "navigation",
 ]);
 
-export function insightCounts() {
+export function insightCounts(enabled: () => boolean) {
   const counts = new Map<string, number>();
   return {
     record(action: unknown) {
-      if (typeof action === "string" && events.has(action)) {
+      if (typeof action === "string" && events.has(action) && enabled()) {
         counts.set(action, (counts.get(action) ?? 0) + 1);
       }
     },
@@ -47,17 +47,18 @@ export function insightCounts() {
   };
 }
 
+export function navigationAction(hash: string, pathname: string) {
+  const path = (hash.startsWith("#/") ? hash.slice(1) : pathname).split(/[?#]/)[0] ?? "";
+  if (/^\/settings(?:\/|$)/.test(path)) return "settings";
+  if (/^\/usage(?:\/|$)/.test(path)) return "usage";
+  return /^\/(?:threads\/)?[^/]+\/[^/]+\/?$/.test(path) ? "thread" : "navigation";
+}
+
 const targets = [
-  [
-    "reply",
-    '[aria-label="Reply to this response"], [aria-label="Selection actions"] button:has(.lucide-reply)',
-  ],
-  ["cite", '[aria-label="Cite selection in composer"]'],
-  [
-    "voice",
-    '[aria-label="Stop voice input"], [aria-label="Discard recording"], button:has(.lucide-mic)',
-  ],
-  ["stop", '[aria-label="Stop generation"]'],
+  ["reply", '[data-fork-action="reply"]'],
+  ["cite", "[data-assistant-cite-action]"],
+  ["voice", '[data-fork-action="voice"], button:has(.lucide-mic)'],
+  ["stop", '[data-fork-action="stop"]'],
   ["palette", '[data-testid="command-palette"]'],
   ["sidebar", '[data-sidebar-row], [data-slot="sidebar"]'],
   ["composer", '[data-slot="composer-shell"]'],
@@ -78,9 +79,13 @@ export function observeT3Window(send: (action: string) => void) {
     send(kind);
   };
   for (const kind of ["focus", "blur", "copy", "paste", "cut", "drop", "contextmenu"]) {
-    window.addEventListener(kind, (event) => {
-      if (event.isTrusted) send(kind);
-    });
+    window.addEventListener(
+      kind,
+      (event) => {
+        if (event.isTrusted) send(kind);
+      },
+      kind !== "focus" && kind !== "blur",
+    );
   }
   document.addEventListener(
     "input",
@@ -125,9 +130,6 @@ export function observeT3Window(send: (action: string) => void) {
     true,
   );
   window.navigation?.addEventListener("currententrychange", () => {
-    const path = window.location.pathname;
-    if (path.startsWith("/settings")) send("settings");
-    else if (path.startsWith("/usage")) send("usage");
-    else send(path.split("/").length === 3 ? "thread" : "navigation");
+    send(navigationAction(window.location.hash, window.location.pathname));
   });
 }

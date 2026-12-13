@@ -327,6 +327,7 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
           variant="ghost-muted"
           onMouseDown={(event) => event.preventDefault()}
           onClick={reply}
+          data-fork-action="reply"
           aria-label={gt`Reply to this response`}
         />
       }

@@ -131,6 +131,7 @@ function RecordingPill({ note, level }: { note: Note; level: number }) {
         type="button"
         size="icon-sm-pill"
         variant="ghost"
+        data-fork-action="voice"
         aria-label={gt`Discard recording`}
         title={`${gt`Discard recording`} (Esc)`}
         onPointerDown={(event) => event.preventDefault()}
@@ -158,6 +159,7 @@ function RecordingPill({ note, level }: { note: Note; level: number }) {
         <Button
           type="button"
           size="icon-sm-pill"
+          data-fork-action="voice"
           aria-label={gt`Stop voice input`}
           title={`${gt`Stop voice input`} (⌘)`}
           disabled={starting}

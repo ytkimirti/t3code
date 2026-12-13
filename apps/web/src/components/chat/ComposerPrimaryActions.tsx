@@ -176,6 +176,7 @@ function StopGenerationButton({
             onStopRequested();
             onInterrupt();
           }}
+          data-fork-action="stop"
           aria-label={stopPhase === "pending" ? gt`Stopping` : gt`Stop generation`}
         />
       }

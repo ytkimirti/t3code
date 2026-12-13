@@ -268,6 +268,7 @@ export function AssistantSelectionToolbar({
     >
       {reply ? (
         <Button
+          data-fork-action="reply"
           type="button"
           size="sm"
           variant="ghost"
