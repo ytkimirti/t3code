@@ -1,5 +1,8 @@
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
+import {
+  isAttachmentOnlyBootstrapPrompt,
+  replaceComposerContextReferences,
+} from "@t3tools/shared/composerContextReferences";
 import {
   CommandId,
   type ChatAttachment,
@@ -20,6 +23,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -28,7 +32,10 @@ import * as ProjectStore from "./ProjectStore.ts";
 import { forkInheritedRunOrdinals, ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
-import { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
+import {
+  formatThreadTitleContext,
+  limitTitleMessage,
+} from "@t3tools/provider-core/server/threadTitleContext";
 
 export class ThreadTitleRegenerationService extends Context.Service<
   ThreadTitleRegenerationService,
@@ -78,6 +85,14 @@ function failureMessage(cause: Cause.Cause<unknown>): string {
   const last = detail.charCodeAt(keep - 1);
   const end = keep - (last >= 0xd800 && last <= 0xdbff ? 1 : 0);
   return `${detail.slice(0, end)}…`;
+}
+
+function isVoicePrompt(message: OrchestrationV2ConversationMessage) {
+  return (
+    message.attachments.some((file) => file.mimeType.startsWith("audio/")) &&
+    (isAttachmentOnlyBootstrapPrompt(message.text) ||
+      !replaceComposerContextReferences(message.text, () => "").trim())
+  );
 }
 
 const make = Effect.gen(function* () {
@@ -155,6 +170,53 @@ const make = Effect.gen(function* () {
       : { title, history: context.message };
   });
 
+  // The text-only title model sees filenames, not speech. Reuse the reply that
+  // already understood the recording rather than transcribing it a second time.
+  const voiceTitleSource = Effect.fn("ThreadTitleRegenerationService.voiceTitleSource")(function* (
+    prompt: OrchestrationV2ConversationMessage,
+    requestId: CommandId,
+  ) {
+    const { threadId, runId } = prompt;
+    const isReply = (message: OrchestrationV2ConversationMessage) =>
+      message.role === "assistant" &&
+      !message.streaming &&
+      message.text.trim() !== "" &&
+      (runId === null || message.runId === runId);
+    // Subscribe from before the snapshot so even a fast reply cannot be missed.
+    const afterSequence = yield* threads.getThreadEventSequence(threadId);
+    const read = threads.getThreadRecords(threadId, ["messages", "runs"], {
+      messageRoles: ["assistant"],
+      ...(runId === null ? {} : { messageRunIds: [runId], runIds: [runId] }),
+    });
+    let snapshot = yield* read;
+    if (
+      !snapshot.messages.some(isReply) &&
+      snapshot.thread.titleRegeneration?.requestId === requestId &&
+      !snapshot.runs.some(
+        (run) => run.id === runId && ThreadManagementService.isTerminalRunStatus(run.status),
+      )
+    ) {
+      yield* threads.streamStoredEventsFrom({ threadId, afterSequence }).pipe(
+        Stream.filter(
+          ({ event }) =>
+            (event.type === "message.updated" && isReply(event.payload)) ||
+            (event.type === "run.updated" &&
+              event.payload.id === runId &&
+              ThreadManagementService.isTerminalRunStatus(event.payload.status)) ||
+            (event.type === "thread.metadata-updated" &&
+              event.payload.titleRegeneration?.requestId !== requestId) ||
+            event.type === "thread.deleted",
+        ),
+        Stream.runHead,
+        Effect.timeoutOption("90 seconds"),
+      );
+      snapshot = yield* read;
+    }
+    if (snapshot.thread.titleRegeneration?.requestId !== requestId) return undefined;
+    const reply = snapshot.messages.find(isReply);
+    return reply && limitTitleMessage(reply.text.trim(), 600);
+  });
+
   const execute: ThreadTitleRegenerationService["Service"]["execute"] = Effect.fn(
     "ThreadTitleRegenerationService.execute",
   )(function* (input) {
@@ -184,13 +246,18 @@ const make = Effect.gen(function* () {
         const message = projection.messages.find(
           (candidate) => candidate.id === messageId && !candidate.streaming,
         );
-        context =
-          message === undefined
-            ? { message: "", attachments: [] }
-            : {
-                message: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
-                attachments: message.attachments,
-              };
+        if (message && isVoicePrompt(message)) {
+          const reply = yield* voiceTitleSource(message, input.requestId);
+          if (!reply) return { status: "unchanged" as const };
+          context = { message: reply, attachments: [] };
+        } else
+          context =
+            message === undefined
+              ? { message: "", attachments: [] }
+              : {
+                  message: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
+                  attachments: message.attachments,
+                };
       } else {
         context = formatThreadTitleContext(
           projection.messages.filter((message) => !message.streaming),

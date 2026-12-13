@@ -565,6 +565,74 @@ describe("ThreadTitleRegenerationService", () => {
     }),
   );
 
+  it.effect(
+    "titles voice prompts from the first finished reply without sending the recording again",
+    () =>
+      Effect.gen(function* () {
+        const harness = makeHarness();
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const sink = yield* EventSink.EventSinkV2;
+          const threadId = yield* createThread({ command: "voice:create", thread: "voice" });
+          const text = "[Voice-7s.wav](t3-context://v1/file/file_recording)";
+          const audio = {
+            type: "file",
+            id: "recording",
+            name: "Voice-7s.wav",
+            mimeType: "audio/wav",
+            sizeBytes: 1200,
+          } as const;
+          yield* dispatchUserMessage({
+            command: "voice:send",
+            threadId,
+            text,
+            attachments: [audio],
+          });
+          const requestId = yield* armRegeneration({ command: "voice:arm", threadId });
+          const [prompt] = (yield* threads.getThreadProjection(threadId)).messages;
+          assert.isDefined(prompt);
+          const execute = service.execute({
+            threadId,
+            requestId,
+            kind: { type: "initial", messageId: prompt.id },
+          });
+          const fiber = yield* Effect.forkChild(execute);
+          yield* TestClock.adjust("1 second");
+          assert.isEmpty(harness.generateThreadTitle.mock.calls);
+          const answer = "I'll fix the Command key recording shortcut.";
+          for (const streaming of [true, false]) {
+            yield* sink.write({
+              events: [
+                {
+                  id: EventId.make(`voice:answer:${streaming}`),
+                  type: "message.updated",
+                  threadId,
+                  occurredAt: yield* DateTime.now,
+                  payload: {
+                    ...prompt,
+                    id: MessageId.make("voice:answer"),
+                    role: "assistant",
+                    streaming,
+                    attachments: [],
+                    text: streaming ? "I'll" : answer,
+                  },
+                },
+              ],
+            });
+            yield* TestClock.adjust("1 second");
+            if (streaming) assert.isEmpty(harness.generateThreadTitle.mock.calls);
+          }
+          yield* Fiber.join(fiber);
+          assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
+          assert.deepInclude(harness.generateThreadTitle.mock.calls[0]?.[0], {
+            message: answer,
+            attachments: [],
+          });
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
   it.effect("retries an initial title after a transient failure", () =>
     Effect.gen(function* () {
       const harness = makeHarness({
