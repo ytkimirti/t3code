@@ -722,6 +722,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return onSideChat({
           attachments,
           ...withMessageContext({
+            thread: { environmentId, threadId: activeThread.id },
             text: snapshot.messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
             context: buildMessageContext({
               ...snapshot,
@@ -1665,6 +1666,7 @@ export function useComposerSend(input: ComposerSendInput) {
             role: "user",
             attachments: turnAttachmentsResult.value,
             ...withMessageContext({
+              thread: { environmentId, threadId: activeThread.id },
               text: outgoingMessageText,
               context: buildOutgoingMessageContext(
                 boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),

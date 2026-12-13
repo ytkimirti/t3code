@@ -526,7 +526,7 @@ it("keeps replies to several passages of one answer in a single message", async 
     const text = answer.element().firstChild!;
     document.getSelection()!.setBaseAndExtent(text, start, text, end);
     await page.getByRole("button", { name: "Reply", exact: true }).first().click();
-    await insertText(comment);
+    if (comment) await insertText(comment);
   };
   await reply(0, 0, 6, "first point");
   await reply(0, 7, 12, "second point");
@@ -548,6 +548,23 @@ it("keeps replies to several passages of one answer in a single message", async 
     expect(prompt).toMatch(
       /first point.*Assistant quote.*second point.*Assistant quote.*third point.*response.*fourth point/s,
     );
+  });
+
+  await reply(0, 0, 6, "");
+  await reply(1, 7, 12, "");
+  await page.getByRole("button", { name: "Cancel reply" }).click();
+  await page.getByLabelText("Add comment to citation").click();
+  const comment = page.getByLabelText("Comment on selected text");
+  await expect.element(comment).toHaveFocus();
+  await insertText("keep this one");
+  await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  await vi.waitFor(() => {
+    const sent = dispatchedCommands().filter((command) => command.type === "message.dispatch");
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.context?.records).toMatchObject([
+      { kind: "response", itemId: "multi-reply-assistant-1", citation: { text: "1 for" } },
+    ]);
+    expect(sent[1]?.text).toContain("keep this one");
   });
 });
 

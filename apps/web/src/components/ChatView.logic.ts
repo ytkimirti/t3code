@@ -1,6 +1,9 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
-import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
+import {
+  collectAssistantCitations,
+  withAssistantCitationComment,
+} from "@t3tools/shared/assistantCitations";
 import { readResponseSubagents, readThreadTurnItems } from "../state/entities";
 import {
   isInsideMarkdownCode,
@@ -1595,28 +1598,25 @@ export function boundAttachmentIds(
 }
 
 export function withMessageContext(input: {
+  readonly thread: ScopedThreadRef;
   readonly text: string;
   readonly context: OrchestrationMessageContext | undefined;
 }): { readonly text: string; readonly context?: OrchestrationMessageContext } {
-  const { text, context } = input;
-  if (context === undefined) return { text };
-  // The draft keeps subsequent passages as editable citations. Bind the first passage of
-  // each other answer to its source and subagents, just as for the reply above the editor.
-  const primary = context.records.find(isResponseContextRecord);
-  if (!primary || !text.includes("t3-citation:")) return { text, context };
-  const items = readThreadTurnItems(primary.citation);
-  const seen = new Set(
-    context.records.filter(isResponseContextRecord).map((r) => r.citation.messageId),
-  );
-  const records = [...context.records];
+  const { text, context, thread } = input;
+  const original = context ? { text, context } : { text };
+  // Inline replies survive removal of the banner. Bind each distinct answer to its source
+  // while keeping repeated passages as separate citations in the text.
+  if (!text.includes("t3-citation:")) return original;
+  const items = readThreadTurnItems(thread);
+  const records = [...(context?.records ?? [])];
+  const seen = new Set(records.filter(isResponseContextRecord).map((r) => r.citation.messageId));
   let result = "";
   let offset = 0;
   for (const { citation, start, end } of collectAssistantCitations(text)) {
     if (
-      citation.environmentId !== primary.citation.environmentId ||
-      citation.threadId !== primary.citation.threadId ||
+      citation.environmentId !== thread.environmentId ||
+      citation.threadId !== thread.threadId ||
       seen.has(citation.messageId) ||
-      citation.comment ||
       isInsideMarkdownCode(text, start)
     )
       continue;
@@ -1625,19 +1625,21 @@ export function withMessageContext(input: {
     )?.sourceItemId;
     if (!itemId) continue;
     const record = responseContextRecord({
-      citation,
+      citation: withAssistantCitationComment(citation, ""),
       itemId,
-      subagents: readResponseSubagents(citation, itemId),
+      subagents: readResponseSubagents(thread, itemId),
     });
     seen.add(citation.messageId);
     records.push(record);
     result +=
       text.slice(offset, start) + formatInlineContextReference(responseContextReference(record));
+    // Response cards carry only source text. Keep the user’s comment beside the card.
+    if (citation.comment) result += ` ${citation.comment}`;
     offset = end;
   }
   return offset
-    ? { text: result + text.slice(offset), context: { ...context, records } }
-    : { text, context };
+    ? { text: result + text.slice(offset), context: { version: 1, records } }
+    : original;
 }
 
 /** The attachments the optimistic user row shows before the server echoes the message. */

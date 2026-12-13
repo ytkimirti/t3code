@@ -1,5 +1,6 @@
 import { withMessageContext } from "../ChatView.logic";
 import { msg } from "gt-react";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { trimMessageText } from "@t3tools/shared/model";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -29,6 +30,7 @@ import {
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  replaceComposerContextReferences,
   restoreAttachmentOnlyBootstrapPrompt,
   stripAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
@@ -96,7 +98,6 @@ interface EditingQueuedRun {
   readonly originalAttachments: ReadonlyArray<ChatAttachment>;
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
   readonly context?: OrchestrationMessageContext | undefined;
-  readonly originalReplyContextId?: ResponseContextRecord["contextId"] | undefined;
 }
 
 // Keyed by the route thread, so an edit survives navigating away and back.
@@ -119,7 +120,7 @@ interface QueuedRunEditContent {
 }
 
 const isDraftOwnedRecord = (record: ComposerContextRecord) =>
-  record.kind === "thread" || record.kind === "environment";
+  record.kind === "thread" || record.kind === "environment" || isResponseContextRecord(record);
 
 async function submitQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;
@@ -197,7 +198,11 @@ async function submitQueuedRunEdit(input: {
         ).values(),
       ],
     };
-    const message = withMessageContext({ text: editText, context });
+    const message = withMessageContext({
+      thread: { environmentId, threadId: editing.threadId },
+      text: editText,
+      context,
+    });
     const result = await input.editQueuedRun({
       environmentId,
       input: {
@@ -269,15 +274,12 @@ export function useQueuedRunEdit(input: {
           originalReferencedContextIds!.has(contextId),
         );
   // A stash entry holds only the draft, so it must hold everything a save would keep: thread and
-  // machine records and the referenced reply live in the draft; any other kept record does not.
+  // machine records and replies live in the draft; any other kept record does not.
   const canMoveEditToStash =
     editing !== null &&
     editing.existingAttachments.length === 0 &&
     (editing.context?.records ?? []).every(
-      (record) =>
-        isDraftOwnedRecord(record) ||
-        "attachmentId" in record ||
-        (record.kind === "response" && record.contextId === editing.originalReplyContextId),
+      (record) => isDraftOwnedRecord(record) || "attachmentId" in record,
     );
   const editingAttachments =
     editing === null
@@ -327,10 +329,17 @@ export function useQueuedRunEdit(input: {
     // A reply shows above the composer while its message is edited, not as a chip in the text.
     // Only the reply the text still points at: a removed or replaced one stays behind as a record.
     const reply = records.find(isResponseContextRecord);
-    const text = restoreTrailingTokenSpace(
+    // A recovered draft has no queued context table. Make its additional replies self-contained.
+    const inline = replaceComposerContextReferences(
       reply ? removeInlineContextReference(sentText, reply.contextId).prompt : sentText,
-      collectComposerPromptInlineTokens,
+      (ref) => {
+        const record = records.find((r) => r.contextId === ref.contextId);
+        return record && isResponseContextRecord(record)
+          ? serializeAssistantCitation(record.citation)
+          : ref.source;
+      },
     );
+    const text = restoreTrailingTokenSpace(inline, collectComposerPromptInlineTokens);
     const store = useComposerDraftStore.getState();
     store.clearComposerContent(target);
     store.clearDraftThread(target);
@@ -364,7 +373,6 @@ export function useQueuedRunEdit(input: {
         originalAttachments: request.attachments,
         existingAttachments: request.attachments,
         context,
-        originalReplyContextId: reply?.contextId,
       },
       {
         runs: makeQueuedRunsAtom({

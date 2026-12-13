@@ -187,6 +187,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     role: "user",
                     attachments,
                     ...withMessageContext({
+                      thread: { environmentId, threadId },
                       text: target.text,
                       context,
                     }),
