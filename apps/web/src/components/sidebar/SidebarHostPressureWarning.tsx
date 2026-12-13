@@ -56,7 +56,9 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
     // A disconnected machine's last sample is stale, not a current warning.
     const connected = presentations.get(environmentId)?.connection.phase === "connected";
     if (!connected || pressure === undefined) return [];
-    const kinds = shownHostPressureKinds(dismissals, { environmentId, pressure }, now);
+    const kinds = shownHostPressureKinds(dismissals, { environmentId, pressure }, now).filter(
+      (kind) => kind !== "memory",
+    );
     return kinds.length > 0
       ? [{ environmentId, label: config.environment.label, pressure, kinds }]
       : [];
@@ -234,7 +236,8 @@ function AgentList(props: {
   readonly pressure: HostPressure;
 }) {
   const rankedBy = hostPressureRanking(props.pressure);
-  if (props.pressure.heaviestAgents.length === 0) return null;
+  // On a tie the server ranks by memory, not by the CPU warning we still show.
+  if (rankedBy === "memory" || props.pressure.heaviestAgents.length === 0) return null;
   return (
     <ul className="mt-2 flex flex-col gap-1">
       {props.pressure.heaviestAgents.map((agent, index) => (

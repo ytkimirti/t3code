@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 import { act, render } from "../../../test/render";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
+import { SidebarThreadHostPressureIcon } from "./SidebarThreadHostPressure";
 
 type Machine = { readonly environment: { readonly label: string }; hostPressure: HostPressure };
 const state = vi.hoisted(() => ({
@@ -21,16 +22,19 @@ vi.mock("@effect/atom-react", async (importOriginal) => {
   return {
     ...actual,
     useAtomValue: (atom: unknown, ...rest: ReadonlyArray<unknown>) => {
+      const select = (value: unknown) => (typeof rest[0] === "function" ? rest[0](value) : value);
       if (atom === state.presentationsAtom) {
-        return new Map(
-          [...state.configs.keys()].map((id) => [
-            id,
-            { connection: { phase: state.disconnected.has(id) ? "offline" : "connected" } },
-          ]),
+        return select(
+          new Map(
+            [...state.configs.keys()].map((id) => [
+              id,
+              { connection: { phase: state.disconnected.has(id) ? "offline" : "connected" } },
+            ]),
+          ),
         );
       }
       if (atom === state.hostPressureAtom) {
-        return new Map([...state.configs].map(([id, config]) => [id, config.hostPressure]));
+        return select(new Map([...state.configs].map(([id, config]) => [id, config.hostPressure])));
       }
       return (actual.useAtomValue as (...args: ReadonlyArray<unknown>) => unknown)(atom, ...rest);
     },
@@ -73,11 +77,25 @@ function setup(machines: Record<string, Partial<HostPressure>>, disconnected: st
 }
 
 describe("SidebarHostPressureWarning", () => {
-  it("names the machine when only one of several is strained", async () => {
+  it("ignores low memory on machines and threads without masking other warnings", async () => {
     setup({ cups: { memory: "severe" }, nucbox: {} });
-    await using screen = await render(<SidebarHostPressureWarning />);
-    expect(screen.container.querySelectorAll("[data-host-pressure]")).toHaveLength(1);
-    expect(screen.container.textContent).toBe("cups is low on memory");
+    await using screen = await render(
+      <>
+        <SidebarHostPressureWarning />
+        <SidebarThreadHostPressureIcon
+          environmentId={EnvironmentId.make("cups")}
+          threadId={ThreadId.make("cups-thread")}
+        />
+      </>,
+    );
+    expect(screen.container.querySelector("[data-host-pressure]")).toBeNull();
+    expect(
+      screen.container.querySelector("[data-testid='sidebar-host-pressure-cups-thread']"),
+    ).toBeNull();
+
+    setup({ cups: { memory: "severe" }, nucbox: { memory: "severe", disk: "severe" } });
+    await screen.rerender(<SidebarHostPressureWarning key="disk" />);
+    expect(screen.container.textContent).toBe("nucbox is almost out of disk space");
   });
 
   it("stays hidden until the problem clears, then shows its return", async () => {

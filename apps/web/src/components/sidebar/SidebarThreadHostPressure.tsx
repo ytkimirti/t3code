@@ -14,25 +14,22 @@ import { hostPressureAgentUsage } from "./SidebarHostPressureWarning";
 /** Selects primitives and the server's own agent object, so only culprit rows re-render. */
 function useThreadHostPressureNote(environmentId: EnvironmentId, threadId: ThreadId) {
   const gt = useGT();
-  const agent = useAtomValue(environmentHostPressureAtom, (pressures) =>
-    hostPressureCulprit(pressures.get(environmentId), threadId),
-  );
-  const rankedBy = useAtomValue(environmentHostPressureAtom, (pressures) => {
+  const agent = useAtomValue(environmentHostPressureAtom, (pressures) => {
     const pressure = pressures.get(environmentId);
-    return pressure === undefined ? "memory" : hostPressureRanking(pressure);
+    return pressure !== undefined && hostPressureRanking(pressure) === "cpu"
+      ? hostPressureCulprit(pressure, threadId)
+      : null;
   });
   const connected = useAtomValue(
     environmentPresentations.presentationsAtom,
     (presentations) => presentations.get(environmentId)?.connection.phase === "connected",
   );
   if (agent === null || !connected) return null;
-  const usage = hostPressureAgentUsage(gt, agent, rankedBy);
-  return rankedBy === "memory"
-    ? gt`Using ${{ usage }} while this machine is low on memory. Stopping it helps the rest.`
-    : gt`Using ${{ usage }} while this machine is overloaded. Stopping it helps the rest.`;
+  const usage = hostPressureAgentUsage(gt, agent, "cpu");
+  return gt`Using ${{ usage }} while this machine is overloaded. Stopping it helps the rest.`;
 }
 
-/** Marks a thread whose agent is among the heaviest on a machine short on memory or CPU. */
+/** Marks a thread whose agent is among the heaviest on an overloaded CPU. */
 export function SidebarThreadHostPressureIcon(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
