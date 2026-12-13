@@ -67,6 +67,26 @@ it.each([{ name: "continued typing", selected: "", insertedBefore: "" }])(
   },
 );
 
+it("keeps the image when typing after replacing a selection in the middle of a draft", () => {
+  const editor = createEditor({
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text: "fix this Draft please" }] }],
+  });
+  try {
+    using _alive = vi.spyOn(editor, "isDestroyed", "get").mockReturnValue(false);
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 15, 10)),
+    );
+    expect(captureComposerAttachmentInsertion(editor, () => "draft").insert([image])).toBe(true);
+    editor.view.dispatch(editor.state.tr.insertText("here "));
+    expect(serializeEditorDoc(editor.state.doc).value).toBe(
+      `fix this ${formatInlineContextReference(image)} here please`,
+    );
+  } finally {
+    editor.destroy();
+  }
+});
+
 it.each([
   {
     name: "a Select All",
