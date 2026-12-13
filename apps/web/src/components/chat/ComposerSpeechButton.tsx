@@ -134,6 +134,7 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
           type="button"
           size={props.size === "compact" ? "icon-xs" : "icon-sm"}
           variant="ghost"
+          data-fork-action="voice"
           aria-label={label}
           aria-busy={!idle && !recording ? true : undefined}
           aria-disabled={!idle && !recording ? true : undefined}

@@ -51,7 +51,8 @@ export function navigationAction(hash: string, pathname: string) {
   const path = (hash.startsWith("#/") ? hash.slice(1) : pathname).split(/[?#]/)[0] ?? "";
   if (/^\/settings(?:\/|$)/.test(path)) return "settings";
   if (/^\/usage(?:\/|$)/.test(path)) return "usage";
-  return /^\/(?:threads\/)?[^/]+\/[^/]+\/?$/.test(path) ? "thread" : "navigation";
+  if (/^\/(?:draft|projects)\//.test(path)) return "navigation";
+  return /^\/(?:threads\/|linked\/[^/]+\/)?[^/]+\/[^/]+\/?$/.test(path) ? "thread" : "navigation";
 }
 
 const targets = [

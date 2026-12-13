@@ -27,5 +27,8 @@ it("classifies Electron hash history without keeping thread identifiers", () => 
   expect(navigationAction("#/usage?tab=week", "/")).toBe("usage");
   expect(navigationAction("#/env/thread", "/")).toBe("thread");
   expect(navigationAction("#/threads/env/id", "/")).toBe("thread");
+  expect(navigationAction("#/draft/id", "/")).toBe("navigation");
+  expect(navigationAction("#/projects/key", "/")).toBe("navigation");
+  expect(navigationAction("#/linked/via/env/id", "/")).toBe("thread");
   expect(navigationAction("", "/")).toBe("navigation");
 });
