@@ -18,6 +18,30 @@ const limit = 300;
 // Pop-outs share the main renderer. Only the recording owner may consume a global stop.
 let recording: Note | null = null;
 
+// A window showing a pop-out placeholder has no composer to handle the stop tap.
+function stopLockedNote(event: KeyboardEvent) {
+  if (event.key !== "F17" || event.repeat || !recording?.locked) return false;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  recording.finish();
+  return true;
+}
+
+function listenForStop(signal: AbortSignal) {
+  const listen = () => {
+    const options = { capture: true, signal };
+    window.addEventListener("keydown", stopLockedNote, options);
+    for (const popout of useThreadPopoutStore.getState().popouts) {
+      popout.window.addEventListener("keydown", stopLockedNote, options);
+    }
+  };
+  listen();
+  const unsubscribe = useThreadPopoutStore.subscribe((state, previous) => {
+    if (state.popouts !== previous.popouts) listen();
+  });
+  signal.addEventListener("abort", unsubscribe, { once: true });
+}
+
 function voiceFile(samples: Float32Array) {
   // The capture worklet delivers mono 16 kHz floats. Write a lossless PCM16 WAV.
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -205,6 +229,7 @@ export function ForkVoiceNote({
       pendingDraftWork.begin(draftKey);
       current = { locked, startedAt: null, cancel, finish };
       recording = current;
+      if (locked) listenForStop(signal);
       setNote(current);
       void recorder
         .prepareToRecordAsync(signal)
@@ -234,12 +259,7 @@ export function ForkVoiceNote({
       }
       // Karabiner emits only isolated right-Command taps or holds, not normal chords.
       if (event.key === "F17" || event.key === "F18") {
-        if (event.key === "F17" && recording?.locked && !event.repeat) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          recording.finish();
-          return;
-        }
+        if (stopLockedNote(event)) return;
         if (!current && (recording !== null || !canStart())) {
           lastTap = -Infinity;
           return;

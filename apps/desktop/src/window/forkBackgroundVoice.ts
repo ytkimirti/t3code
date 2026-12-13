@@ -32,7 +32,8 @@ while ($.getppid() !== 1) {
     started = 0;
     holding = false;
   }
-  if (started && down && !holding && Date.now() - started >= 180) {
+  // Match the foreground Karabiner tap/hold threshold.
+  if (started && down && !holding && Date.now() - started >= 300) {
     holding = true;
     console.log("hold");
   }

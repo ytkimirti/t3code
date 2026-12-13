@@ -110,6 +110,12 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
     await expect.element(screen.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
     send("tap");
     await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(4));
+    // When the main window shows the pop-out placeholder it has no composer of its own.
+    popout.dispatchEvent(new KeyboardEvent("keydown", { key: "F17" }));
+    popout.dispatchEvent(new KeyboardEvent("keydown", { key: "F17" }));
+    await expect.element(screen.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
+    expect(key()).toBe(true);
+    await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(5));
   } finally {
     frame.remove();
   }
