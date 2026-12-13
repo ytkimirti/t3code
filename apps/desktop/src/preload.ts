@@ -11,6 +11,7 @@ import type {
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
+import { observeT3Window } from "./forkInsights.ts";
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
@@ -50,6 +51,14 @@ try {
 const clientPlatform = process.platform;
 
 if (clientPlatform === "darwin") {
+  if (window.top === window) {
+    void ipcRenderer
+      .invoke("fork:insights-enabled")
+      .then((enabled) => {
+        if (enabled === true) observeT3Window((action) => ipcRenderer.send("fork:insight", action));
+      })
+      .catch(() => {});
+  }
   window.addEventListener("fork:activity", () => ipcRenderer.send("fork:activity"));
   // Native buttons ignore Chromium zoom; reserve native points even after reload.
   const syncWindowControlInset = () => {
