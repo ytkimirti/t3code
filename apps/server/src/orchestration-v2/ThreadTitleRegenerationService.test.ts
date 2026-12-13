@@ -5,6 +5,7 @@ import {
   type ChatAttachment,
   EventId,
   MessageId,
+  NodeId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -133,6 +134,7 @@ function dispatchUserMessage(input: {
   readonly threadId: ThreadId;
   readonly text: string;
   readonly attachments?: ReadonlyArray<ChatAttachment>;
+  readonly titleSeed?: string;
 }) {
   return Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
@@ -142,6 +144,7 @@ function dispatchUserMessage(input: {
       threadId: input.threadId,
       messageId: MessageId.make(`${input.command}:message`),
       text: input.text,
+      ...(input.titleSeed ? { titleSeed: input.titleSeed } : {}),
       attachments: input.attachments ?? [],
       modelSelection,
       dispatchMode: { type: "defer_start" },
@@ -588,42 +591,66 @@ describe("ThreadTitleRegenerationService", () => {
             threadId,
             text,
             attachments: [audio],
+            titleSeed: "Seed title",
           });
-          const requestId = yield* armRegeneration({ command: "voice:arm", threadId });
-          const [prompt] = (yield* threads.getThreadProjection(threadId)).messages;
+          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          const claim = outbox.claimNext({ workerId: "titles", maxRunningTitleGenerations: 1 });
+          const {
+            messages: [prompt],
+            nodes: [root],
+          } = yield* threads.getThreadProjection(threadId);
           assert.isDefined(prompt);
-          const execute = service.execute({
-            threadId,
-            requestId,
-            kind: { type: "initial", messageId: prompt.id },
-          });
-          const fiber = yield* Effect.forkChild(execute);
-          yield* TestClock.adjust("1 second");
-          assert.isEmpty(harness.generateThreadTitle.mock.calls);
+          assert.isDefined(root);
+          yield* TestClock.adjust("3 minutes");
+          assert.equal((yield* claim)._tag, "None");
           const answer = "I'll fix the Command key recording shortcut.";
-          for (const streaming of [true, false]) {
+          for (const status of ["interrupted", "completed"] as const) {
+            const now = yield* DateTime.now;
+            const nodeId = NodeId.make(`voice:${status}`);
             yield* sink.write({
               events: [
                 {
-                  id: EventId.make(`voice:answer:${streaming}`),
+                  id: EventId.make(`voice:node:${status}`),
+                  type: "node.updated",
+                  threadId,
+                  occurredAt: now,
+                  payload: {
+                    ...root,
+                    id: nodeId,
+                    parentNodeId: root.id,
+                    kind: "assistant_message",
+                    status,
+                    completedAt: now,
+                  },
+                },
+                {
+                  id: EventId.make(`voice:answer:${status}`),
                   type: "message.updated",
                   threadId,
-                  occurredAt: yield* DateTime.now,
+                  occurredAt: now,
                   payload: {
                     ...prompt,
-                    id: MessageId.make("voice:answer"),
+                    nodeId,
+                    id: MessageId.make(`voice:answer:${status}`),
                     role: "assistant",
-                    streaming,
+                    streaming: false,
                     attachments: [],
-                    text: streaming ? "I'll" : answer,
+                    text: status === "completed" ? answer : "I'll che",
+                    createdAt: now,
                   },
                 },
               ],
             });
-            yield* TestClock.adjust(streaming ? "3 minutes" : "1 second");
-            if (streaming) assert.isEmpty(harness.generateThreadTitle.mock.calls);
+            if (status === "interrupted") assert.equal((yield* claim)._tag, "None");
           }
-          yield* Fiber.join(fiber);
+          const job = yield* claim;
+          if (job._tag === "None" || job.value.request.type !== "thread-title.generate")
+            return assert.fail("No title job");
+          yield* service.execute({
+            threadId,
+            requestId: job.value.commandId,
+            kind: job.value.request.kind,
+          });
           assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
           assert.deepInclude(harness.generateThreadTitle.mock.calls[0]?.[0], {
             message: answer,

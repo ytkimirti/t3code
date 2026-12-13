@@ -136,7 +136,11 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread-title.generate"),
     kind: Schema.Union([
-      Schema.Struct({ type: Schema.Literal("initial"), messageId: MessageId }),
+      Schema.Struct({
+        type: Schema.Literal("initial"),
+        messageId: MessageId,
+        voice: Schema.optional(Schema.Boolean),
+      }),
       Schema.Struct({ type: Schema.Literal("regenerate") }),
     ]),
   }),
@@ -366,6 +370,25 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             : sql`candidate.available_at <= ${availableBefore}`
         }
         AND candidate.status = 'pending'
+        -- Don't occupy a title slot while the agent is listening. Let superseded or
+        -- finished runs through too, so the worker can retire the request without a call.
+        AND (candidate.effect_type != 'thread-title.generate'
+          OR json_extract(candidate.payload_json, '$.kind.voice') IS NOT 1
+          OR NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_messages AS prompt
+            JOIN orchestration_v2_projection_runs AS run ON run.run_id = prompt.run_id
+            JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = prompt.thread_id
+            WHERE prompt.message_id = json_extract(candidate.payload_json, '$.kind.messageId')
+              AND run.completed_at IS NULL AND thread.archived_at IS NULL
+              AND json_extract(thread.payload_json, '$.titleRegeneration.requestId') = candidate.command_id
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_messages AS reply
+                JOIN orchestration_v2_projection_nodes AS node ON node.node_id = reply.node_id
+                WHERE reply.run_id = prompt.run_id AND reply.role = 'assistant'
+                  AND reply.streaming = 0 AND node.status = 'completed'
+                  AND trim(json_extract(reply.payload_json, '$.text')) != ''
+              )
+          ))
         AND NOT EXISTS (
           SELECT 1
           FROM orchestration_v2_effect_outbox AS active

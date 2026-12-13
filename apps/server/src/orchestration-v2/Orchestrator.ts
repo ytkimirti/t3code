@@ -1,3 +1,8 @@
+import {
+  isAttachmentOnlyBootstrapPrompt,
+  replaceComposerContextReferences,
+  restoreAttachmentOnlyBootstrapPrompt,
+} from "@t3tools/shared/composerContextReferences";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -828,7 +833,7 @@ function pendingThreadTitleGenerationEffect(
   commandId: CommandId,
   threadId: ThreadId,
   kind:
-    | { readonly type: "initial"; readonly messageId: MessageId }
+    | { readonly type: "initial"; readonly messageId: MessageId; readonly voice?: boolean }
     | { readonly type: "regenerate" },
 ): PendingOrchestrationEffectV2 {
   return {
@@ -8383,10 +8388,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: thread,
       });
+      // The title model sees audio filenames, not speech. Reuse the reply that heard it.
+      const voice =
+        command.attachments.some((file) => file.mimeType.startsWith("audio/")) &&
+        isAttachmentOnlyBootstrapPrompt(
+          restoreAttachmentOnlyBootstrapPrompt(
+            replaceComposerContextReferences(command.text, () => ""),
+            true,
+          ),
+        );
       yield* Ref.update(effects, (existing) => [
         ...existing,
         pendingThreadTitleGenerationEffect(command.commandId, command.threadId, {
           type: "initial",
+          ...(voice ? { voice: true } : {}),
           messageId: command.messageId,
         }),
       ]);
