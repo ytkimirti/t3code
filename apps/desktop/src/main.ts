@@ -1,4 +1,5 @@
 import "./forkMockKeychain.ts";
+import { trackForkActivity } from "./forkActivity.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
 import { handleStdioError } from "./app/stdioErrors.ts";
 
@@ -101,6 +102,12 @@ const layerDesktopEnvironment = Layer.unwrap(
     );
     const platform = yield* HostProcess.Platform;
     const processArch = yield* HostProcess.Architecture;
+    if (platform === "darwin" && Electron.app.isPackaged) {
+      const file = `${NodeOS.homedir()}/.local/state/t3-mac-activity`;
+      trackForkActivity(Electron.app, Electron.ipcMain, Date.now, (time) => {
+        NodeFS.writeFile(file, `${process.pid} ${time}\n`, { mode: 0o600 }, () => {});
+      });
+    }
     return DesktopEnvironment.layer({
       dirname: __dirname,
       homeDirectory: NodeOS.homedir(),

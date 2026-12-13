@@ -50,6 +50,7 @@ try {
 const clientPlatform = process.platform;
 
 if (clientPlatform === "darwin") {
+  window.addEventListener("fork:activity", () => ipcRenderer.send("fork:activity"));
   // Native buttons ignore Chromium zoom; reserve native points even after reload.
   const syncWindowControlInset = () => {
     document.documentElement.style.setProperty(
@@ -319,6 +320,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   onSnapShotEvent: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, event: unknown) => {
       if (!isSnapShotEvent(event)) return;
+      if (clientPlatform === "darwin" && (event.type === "requested" || event.type === "ready")) {
+        ipcRenderer.send("fork:activity");
+      }
       listener(event);
     };
 
