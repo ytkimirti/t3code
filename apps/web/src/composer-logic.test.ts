@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   clampCollapsedComposerCursor,
   collapseExpandedComposerCursor,
+  composerFollowUpBehavior,
   composerSubmissionIntentForKey,
   composerStateAtPromptEnd,
   detectComposerTrigger,
@@ -37,6 +38,13 @@ const citation: AssistantCitation = {
   suffix: " 後",
 };
 const citationSource = serializeAssistantCitation(citation).replaceAll("+", "%20");
+
+it("queues ordinary Freehand follow-ups without stranding approvals or changing other providers", () => {
+  expect(composerFollowUpBehavior("freehand", "steer", false)).toBe("queue");
+  expect(composerFollowUpBehavior("freehand", "queue", true)).toBe("steer");
+  expect(composerFollowUpBehavior("codex", "steer", false)).toBe("steer");
+  expect(composerFollowUpBehavior("codex", "queue", false)).toBe("queue");
+});
 
 describe("composerSubmissionIntentForKey", () => {
   const input = {

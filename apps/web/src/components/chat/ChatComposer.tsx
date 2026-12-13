@@ -100,6 +100,7 @@ import {
   type ComposerTrigger,
   type ComposerSubmissionIntent,
   collapseExpandedComposerCursor,
+  composerFollowUpBehavior,
   composerRequiresModifier,
   composerSubmissionIntentForKey,
   composerStateAtPromptEnd,
@@ -1488,11 +1489,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const isComposerApprovalState = activePendingApproval !== null;
   // A send declines the approvals shown here to redirect the agent, so it steers the waiting
   // turn instead of queueing behind it. Approvals the typing guard holds stay unseen and pending.
-  const followUpBehavior = pendingApprovals.some(
-    (approval) => !heldRequestIds.has(approval.requestId),
-  )
-    ? "steer"
-    : settings.followUpBehavior;
+  const followUpBehavior = composerFollowUpBehavior(
+    activeThread?.runtime?.providerInstanceId ?? selectedInstanceId,
+    settings.followUpBehavior,
+    pendingApprovals.some((approval) => !heldRequestIds.has(approval.requestId)),
+  );
   const composerSuggestionsVisible = composerMenuOpen;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
   const activePendingUserInput = pendingUserInputs[0] ?? null;
@@ -4161,6 +4162,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       replyToResponse: (response) => {
         // An open question owns the composer, and its answer would not carry the reply.
         if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
+        // The banner identifies a whole response. Inline quotes distinguish passages in that same response.
+        if (useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo) {
+          return insertComposerTextStable(
+            formatAssistantCitationForComposer(response.citation),
+            "cursor",
+            { ensureLeadingBoundary: true },
+          );
+        }
         setComposerDraftReplyTo(composerDraftTarget, response);
         focusComposer();
         return true;

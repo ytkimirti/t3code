@@ -55,6 +55,16 @@ export function formatAssistantCitationForComposer(citation: AssistantCitation, 
   return `${serializeAssistantCitation(withAssistantCitationComment(citation, comment))} `;
 }
 
+export function composerFollowUpBehavior(
+  instanceId: string,
+  preference: ClientSettings["followUpBehavior"],
+  redirectApproval: boolean,
+): ClientSettings["followUpBehavior"] {
+  if (redirectApproval) return "steer";
+  // Freehand handles a steer by cancelling the current attempt, including any running tool.
+  return instanceId === "freehand" ? "queue" : preference;
+}
+
 export function composerRequiresModifier(
   sendShortcut: ClientSettings["sendShortcut"] | undefined,
   prompt: string,

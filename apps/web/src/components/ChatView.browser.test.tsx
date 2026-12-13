@@ -2,6 +2,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { ORCHESTRATION_V2_WS_METHODS, ThreadId, WS_METHODS } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -501,6 +502,51 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
       expect.objectContaining({ manualContinuationOfRunId: interruptedRun.id }),
     ),
   );
+});
+
+it("keeps replies to several passages of one answer in a single message", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("multi-reply", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const answer = page.getByText(`Answer 0 for ${thread.id}.`).first();
+  const reply = async (start: number, end: number, comment: string) => {
+    await userEvent.click(answer);
+    const text = answer.element().firstChild!;
+    document.getSelection()!.setBaseAndExtent(text, start, text, end);
+    await page.getByRole("button", { name: "Reply", exact: true }).first().click();
+    await insertText(comment);
+  };
+  await reply(0, 6, "first point");
+  await reply(7, 12, "second point");
+  await reply(13, 18, "third point");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => {
+    const sent = dispatchedCommands().filter((command) => command.type === "message.dispatch");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.context?.records).toMatchObject([
+      { kind: "response", citation: { text: "Answer" } },
+    ]);
+    const prompt = sent[0]!.text;
+    expect(collectAssistantCitations(prompt).map(({ citation }) => citation.text)).toEqual([
+      "0 for",
+      thread.id.slice(0, 5),
+    ]);
+    expect(prompt).toMatch(
+      /first point.*Assistant quote.*second point.*Assistant quote.*third point/s,
+    );
+  });
 });
 
 it("/side sends the draft's attachments and context, and keeps them when it does not start", async () => {
