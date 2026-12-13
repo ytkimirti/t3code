@@ -3816,6 +3816,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ensureLeadingBoundary: true,
     });
   const insertContextReferencesAtCaretStable = useStableCallback(insertContextReferencesAtCaret);
+  const ownsComposerShortcut = useStableCallback(
+    () =>
+      !hiddenThreadRef.current &&
+      !!composerFormRef.current &&
+      isInSideChatPane(composerFormRef.current) ===
+        isSideChatShortcutTarget(composerFormRef.current?.ownerDocument.activeElement ?? null) &&
+      !composerFormRef.current?.closest('[inert], [data-chat-column-maximized-away="true"]'),
+  );
   const setContextInsertionHandler = useComposerDraftStore(
     (store) => store.setContextInsertionHandler,
   );
@@ -3829,16 +3837,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       attachmentTargetKeyRef.current === composerDraftTargetKey
         ? composerEditorRef.current?.captureAttachmentInsertion()
         : undefined;
-    snapShotEditors.set(composerDraftTargetKey, capture);
+    const editor = {
+      target: composerDraftTarget,
+      ownsShortcut: (owner: Window) => owner === view && ownsComposerShortcut(),
+      capture,
+    };
+    snapShotEditors.set(composerDraftTargetKey, editor);
     return () => {
       unregister?.();
-      if (snapShotEditors.get(composerDraftTargetKey) === capture)
+      if (snapShotEditors.get(composerDraftTargetKey) === editor)
         snapShotEditors.delete(composerDraftTargetKey);
     };
   }, [
     composerDraftTarget,
     composerDraftTargetKey,
     insertContextReferencesAtCaretStable,
+    ownsComposerShortcut,
+    view,
     setContextInsertionHandler,
   ]);
 
@@ -4934,15 +4949,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
             {!hiddenThread && window.desktopBridge?.getClientPlatform() === "darwin" ? (
               <ForkVoiceNote
-                ownsShortcut={() =>
-                  isInSideChatPane(composerFormRef.current) ===
-                    isSideChatShortcutTarget(
-                      composerFormRef.current?.ownerDocument.activeElement ?? null,
-                    ) &&
-                  !composerFormRef.current?.closest(
-                    '[inert], [data-chat-column-maximized-away="true"]',
-                  )
-                }
+                ownsShortcut={ownsComposerShortcut}
                 draftTarget={composerDraftTarget}
                 enabled={
                   canOperateThread &&

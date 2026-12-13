@@ -624,6 +624,7 @@ async function captureSource({
       linuxActivationFailure,
       contextPromise,
       animationStarted,
+      selectRegion,
       png,
       imageTempReady,
     };
@@ -988,7 +989,7 @@ export const make = Effect.gen(function* () {
       }
       if (snapshot.animationStarted) {
         yield* emit({ type: "started", id: id as DesktopSnapShotId });
-      } else {
+      } else if (!snapshot.selectRegion) {
         yield* desktopWindow.activate.pipe(Effect.ignoreCause);
       }
       return { id, capturedAt, ...snapshot };

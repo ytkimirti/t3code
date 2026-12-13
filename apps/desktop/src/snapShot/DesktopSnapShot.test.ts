@@ -1591,7 +1591,7 @@ it.effect("only publishes the selected region, without any surrounding window co
       yield* TestClock.adjust("2 seconds");
       yield* Effect.promise(fixture.trigger);
       assert.deepEqual(fixture.readyIds, fixture.requestedIds.slice(1));
-      assert.equal(fixture.state.handoffs, 1);
+      assert.equal(fixture.state.handoffs, 0);
       assert.equal(fixture.state.snapshots, 0);
       const [json] = fixture.metadata.values();
       const item = yield* decodePendingMetadata(json!);

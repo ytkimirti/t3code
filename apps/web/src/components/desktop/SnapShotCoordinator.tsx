@@ -15,6 +15,7 @@ import { m } from "../../i18n/messages";
 
 import {
   composerTargetKey,
+  resolveLiveComposerDraftTarget,
   type ComposerImageAttachment,
   type DraftId,
   type PersistedComposerImageAttachment,
@@ -78,7 +79,7 @@ function resolveExistingSnapShotTarget(
   if (typeof target === "string") {
     const draftSession = store.getDraftSession(target);
     if (draftSession?.promotedTo) return draftSession.promotedTo;
-    return draftSession ? target : store.getPromotedDraftRedirect(target);
+    return resolveLiveComposerDraftTarget(target);
   }
   const targetIsCurrentRoute =
     routeThreadRef !== null &&
@@ -245,7 +246,7 @@ export async function deliverSnapShot(
     await afterNextPaint();
   }
   await bridge.acknowledgeSnapShot(capture.id);
-  dispatchSnapShotComposerFocus();
+  if (!pending?.insertion) dispatchSnapShotComposerFocus();
 }
 
 export function SnapShotCoordinator() {
@@ -401,12 +402,8 @@ export function SnapShotCoordinator() {
           );
           if (!getClientSettings().snapShotEnabled) return;
           const pending = pendingRef.current.get(item.id);
-          const voice = pending?.voice;
           const target = capturedTarget
-            ? (resolveExistingSnapShotTarget(capturedTarget, routeThreadRef) ??
-              (voice && useComposerDraftStore.getState().getComposerDraft(voice.target)
-                ? voice.target
-                : null))
+            ? resolveExistingSnapShotTarget(capturedTarget, routeThreadRef)
             : null;
           if (!target) {
             settle(item.id);
@@ -490,9 +487,14 @@ export function SnapShotCoordinator() {
           const voice = readVoiceSnapShot(event.id);
           const current = readSettledTarget(readLastRouteTarget());
           const { popouts, workingKey } = useThreadPopoutStore.getState();
+          const popout = popouts.find((entry) => entry.key === workingKey);
+          const owner = Array.from(snapShotEditors.values()).find((editor) =>
+            editor.ownsShortcut(popout?.window ?? window),
+          );
           const target =
             voice?.target ??
-            popouts.find((popout) => popout.key === workingKey)?.threadRef ??
+            owner?.target ??
+            popout?.threadRef ??
             (current ? resolveExistingSnapShotTarget(current, routeThreadRef) : null);
           // Creating a new draft would navigate the renderer before a self-capture finishes.
           if (target) {
@@ -502,7 +504,7 @@ export function SnapShotCoordinator() {
               event.id,
               target,
             );
-            const insertion = snapShotEditors.get(composerTargetKey(pinned))?.();
+            const insertion = snapShotEditors.get(composerTargetKey(pinned))?.capture();
             // The desktop bridge can go away while the picker owns the screen.
             const timer = window.setTimeout(() => settle(event.id), 6 * 60_000);
             pendingRef.current.set(event.id, { insertion, voice, timer });

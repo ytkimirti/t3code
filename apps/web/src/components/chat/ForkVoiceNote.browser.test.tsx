@@ -80,6 +80,9 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   const stream = await mic.mock.results[0]!.value;
   await vi.waitFor(() => expect(stream.getTracks()[0]!.readyState).toBe("ended"));
   expect(attach).not.toHaveBeenCalled();
+  await expect
+    .element(screen.getByRole("button", { name: "Stop voice input" }))
+    .not.toBeInTheDocument();
   store.addImages(shot.target, [
     {
       type: "image",

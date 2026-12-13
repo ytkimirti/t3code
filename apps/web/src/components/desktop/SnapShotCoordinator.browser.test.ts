@@ -16,6 +16,7 @@ import {
   composerTargetKey,
   DraftId,
   hydrateImagesFromPersisted,
+  queuedRunEditDraftId,
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { snapShotEditors } from "../../lib/desktopSnapShot";
@@ -281,19 +282,43 @@ describe("snapshot destination ownership", () => {
     const selection = vi.fn(() => ({ insert: () => true, dispose }));
     const main = vi.fn();
     const original = useThreadPopoutStore.getState();
-    snapShotEditors.set(composerTargetKey(popout), selection);
-    snapShotEditors.set(draftId, main);
+    const sideEdit = queuedRunEditDraftId(popout, "run");
+    const sideSelection = vi.fn(() => ({ insert: () => true, dispose }));
+    const popoutView = {} as Window;
+    snapShotEditors.set(composerTargetKey(popout), {
+      target: popout,
+      ownsShortcut: (view) => view === popoutView,
+      capture: selection,
+    });
+    snapShotEditors.set(draftId, { target: draftId, ownsShortcut: () => false, capture: main });
+    snapShotEditors.set(sideEdit, {
+      target: sideEdit,
+      ownsShortcut: (view) => view === window,
+      capture: sideSelection,
+    });
     try {
       useThreadPopoutStore.setState({
         workingKey: "popout",
-        popouts: [{ key: "popout", threadRef: popout } as (typeof original.popouts)[number]],
+        popouts: [
+          {
+            key: "popout",
+            threadRef: popout,
+            window: popoutView,
+          } as (typeof original.popouts)[number],
+        ],
       });
       await act(async () => receive?.({ type: "requested", id: capture.id }));
       expect(selection).toHaveBeenCalledOnce();
       expect(main).not.toHaveBeenCalled();
       await act(async () => receive?.({ type: "cancelled", id: capture.id }));
       expect(dispose).toHaveBeenCalledOnce();
+      useThreadPopoutStore.setState({ workingKey: null });
+      await act(async () => receive?.({ type: "requested", id: capture.id }));
+      expect(sideSelection).toHaveBeenCalledOnce();
+      expect(main).not.toHaveBeenCalled();
+      await act(async () => receive?.({ type: "cancelled", id: capture.id }));
     } finally {
+      snapShotEditors.delete(sideEdit);
       snapShotEditors.delete(composerTargetKey(popout));
       snapShotEditors.delete(draftId);
       useThreadPopoutStore.setState(original);

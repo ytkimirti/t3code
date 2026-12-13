@@ -93,6 +93,7 @@ function voiceFile(samples: Float32Array, clip: string, offsets: number[]) {
 type Note = {
   locked: boolean;
   startedAt: number | null;
+  saving?: boolean;
   finish: () => void;
   cancel: () => void;
 };
@@ -103,20 +104,24 @@ const formatElapsed = (seconds: number) =>
 function RecordingPill({ note, level }: { note: Note; level: number }) {
   const gt = useGT();
   const resolve = useMessages();
-  const { startedAt } = note;
+  const { startedAt, saving } = note;
   const [elapsed, setElapsed] = useState(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the timer displaying the recording duration
   useEffect(() => {
-    if (startedAt === null) return;
+    if (startedAt === null || saving) return;
     const timer = window.setInterval(
       () => setElapsed(Math.floor((Date.now() - startedAt) / 1_000)),
       250,
     );
     return () => window.clearInterval(timer);
-  }, [startedAt]);
+  }, [startedAt, saving]);
   const starting = startedAt === null;
   const { status } = resolveSpeechPresentation(
-    { phase: starting ? "preparing" : "recording", error: null, errorAction: null },
+    {
+      phase: saving ? "post-processing" : starting ? "preparing" : "recording",
+      error: null,
+      errorAction: null,
+    },
     null,
     resolve,
   );
@@ -136,7 +141,7 @@ function RecordingPill({ note, level }: { note: Note; level: number }) {
       <div
         className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden"
         role="status"
-        aria-live={starting ? "polite" : "off"}
+        aria-live={starting || saving ? "polite" : "off"}
         aria-label={status ?? undefined}
       >
         {note.locked && (
@@ -146,20 +151,22 @@ function RecordingPill({ note, level }: { note: Note; level: number }) {
           {formatElapsed(elapsed)} / {formatElapsed(limit)}
         </span>
         <div className="me-1.5 flex w-16 min-w-0 shrink grow">
-          <VoiceWaveform level={starting ? 0 : level} />
+          {saving ? <Spinner aria-hidden /> : <VoiceWaveform level={starting ? 0 : level} />}
         </div>
       </div>
-      <Button
-        type="button"
-        size="icon-sm-pill"
-        aria-label={gt`Stop voice input`}
-        title={`${gt`Stop voice input`} (⌘)`}
-        disabled={starting}
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={note.finish}
-      >
-        {starting ? <Spinner aria-hidden /> : <CheckIcon />}
-      </Button>
+      {!saving && (
+        <Button
+          type="button"
+          size="icon-sm-pill"
+          aria-label={gt`Stop voice input`}
+          title={`${gt`Stop voice input`} (⌘)`}
+          disabled={starting}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={note.finish}
+        >
+          {starting ? <Spinner aria-hidden /> : <CheckIcon />}
+        </Button>
+      )}
     </VoiceInputPill>
   );
 }
@@ -266,6 +273,7 @@ export function ForkVoiceNote({
           return;
         }
         finishing = true;
+        setNote({ ...current, saving: true });
         setVoiceSnapShotReader(undefined);
         void save().catch(() => fail(m(msg("Unable to add to chat"))));
       };

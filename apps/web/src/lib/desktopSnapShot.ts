@@ -2,7 +2,14 @@ import type { DesktopBridge } from "@t3tools/contracts";
 import type { ComposerThreadTarget } from "../composerDraftStore";
 import type { ComposerAttachmentInsertion } from "../components/composerAttachmentInsertion";
 
-export const snapShotEditors = new Map<string, () => ComposerAttachmentInsertion | undefined>();
+export const snapShotEditors = new Map<
+  string,
+  {
+    target: ComposerThreadTarget;
+    ownsShortcut: (view: Window) => boolean;
+    capture: () => ComposerAttachmentInsertion | undefined;
+  }
+>();
 
 // Pop-outs share the renderer, but the recording can belong to a different chat than the route.
 export interface VoiceSnapShot {
