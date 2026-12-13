@@ -650,8 +650,8 @@ export function useComposerSend(input: ComposerSendInput) {
       return true;
     };
     if (onSideChat && sendCtx && sideChatCommand && sideChatDisabledReason === null) {
-      const replyTo =
-        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
+      const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+      const replyTo = draft?.replyTo ?? null;
       const prompt = withReplyReference(sideChatCommand.prompt, replyTo);
       const { sendableTerminalContexts, hasSendableContent } = deriveComposerSendState({
         prompt,
@@ -691,6 +691,7 @@ export function useComposerSend(input: ComposerSendInput) {
         prompt,
         sendableTerminalContexts,
         replyTo,
+        inlineReplies: draft?.inlineReplies,
       });
       const capabilities = liveAttachmentCapabilities(environmentId, snapshot.files);
       if (capabilities.fileBlockReason !== null) {
@@ -722,7 +723,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return onSideChat({
           attachments,
           ...withMessageContext({
-            thread: { environmentId, threadId: activeThread.id },
+            inlineReplies: snapshot.inlineReplies,
             text: snapshot.messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
             context: buildMessageContext({
               ...snapshot,
@@ -850,8 +851,8 @@ export function useComposerSend(input: ComposerSendInput) {
           previewAnnotationContextReference(directAnnotation.annotation),
         ])
       : promptAtSend;
-    const replyTo =
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
+    const replyDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    const replyTo = replyDraft?.replyTo ?? null;
     const promptForSend = withReplyReference(draftPrompt, replyTo);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing) {
@@ -1025,6 +1026,7 @@ export function useComposerSend(input: ComposerSendInput) {
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
       replyTo,
+      inlineReplies: replyDraft?.inlineReplies,
     });
     const {
       files: composerFilesSnapshot,
@@ -1666,7 +1668,7 @@ export function useComposerSend(input: ComposerSendInput) {
             role: "user",
             attachments: turnAttachmentsResult.value,
             ...withMessageContext({
-              thread: { environmentId, threadId: activeThread.id },
+              inlineReplies: sendSnapshot.inlineReplies,
               text: outgoingMessageText,
               context: buildOutgoingMessageContext(
                 boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),

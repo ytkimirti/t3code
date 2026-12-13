@@ -4163,12 +4163,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         // An open question owns the composer, and its answer would not carry the reply.
         if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
         // The banner identifies a whole response. Inline quotes distinguish passages in that same response.
-        if (useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo) {
-          return insertComposerTextStable(
+        const store = useComposerDraftStore.getState();
+        const draft = store.getComposerDraft(composerDraftTarget);
+        if (draft?.replyTo) {
+          const inserted = insertComposerTextStable(
             formatAssistantCitationForComposer(response.citation),
             "cursor",
             { ensureLeadingBoundary: true },
           );
+          if (inserted)
+            store.setInlineReplies(composerDraftTarget, [...(draft.inlineReplies ?? []), response]);
+          return inserted;
         }
         setComposerDraftReplyTo(composerDraftTarget, response);
         focusComposer();

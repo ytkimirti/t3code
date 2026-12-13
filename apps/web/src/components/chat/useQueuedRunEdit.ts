@@ -30,6 +30,7 @@ import {
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  collectComposerContextReferences,
   replaceComposerContextReferences,
   restoreAttachmentOnlyBootstrapPrompt,
   stripAttachmentOnlyBootstrapPrompt,
@@ -199,7 +200,7 @@ async function submitQueuedRunEdit(input: {
       ],
     };
     const message = withMessageContext({
-      thread: { environmentId, threadId: editing.threadId },
+      inlineReplies: useComposerDraftStore.getState().getComposerDraft(draftTarget)?.inlineReplies,
       text: editText,
       context,
     });
@@ -328,7 +329,12 @@ export function useQueuedRunEdit(input: {
     const records = (context?.records ?? []).filter((record) => referenced.has(record.contextId));
     // A reply shows above the composer while its message is edited, not as a chip in the text.
     // Only the reply the text still points at: a removed or replaced one stays behind as a record.
-    const reply = records.find(isResponseContextRecord);
+    const first = collectComposerContextReferences(sentText)[0];
+    const responses = records.filter(isResponseContextRecord);
+    const reply =
+      first?.start === 0
+        ? responses.find((record) => record.contextId === first.contextId)
+        : undefined;
     // A recovered draft has no queued context table. Make its additional replies self-contained.
     const inline = replaceComposerContextReferences(
       reply ? removeInlineContextReference(sentText, reply.contextId).prompt : sentText,
@@ -360,6 +366,10 @@ export function useQueuedRunEdit(input: {
       records.filter((record): record is EnvironmentContextRecord => record.kind === "environment"),
     );
     if (reply) store.setReplyTo(target, reply);
+    store.setInlineReplies(
+      target,
+      responses.filter((record) => record !== reply),
+    );
     const threadRef = { environmentId, threadId: activeThreadId };
     queuedRunEdits.begin(
       editKey,

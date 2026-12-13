@@ -187,7 +187,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     role: "user",
                     attachments,
                     ...withMessageContext({
-                      thread: { environmentId, threadId },
+                      inlineReplies: sendSnapshot.inlineReplies,
                       text: target.text,
                       context,
                     }),

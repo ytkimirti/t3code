@@ -1,3 +1,4 @@
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { deriveRevertTurnCountByUserMessageId } from "../session-logic";
 import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
@@ -6,6 +7,7 @@ import * as session from "../state/session";
 import {
   environmentContextRecord,
   environmentContextReference,
+  responseContextRecord,
   reviewCommentContextRecord,
   terminalContextRecord,
   threadContextReference,
@@ -17,6 +19,7 @@ import {
   deriveThreadPendingBackgroundTasks,
   hasThreadStartCheckpoint,
   snapshotComposerSend,
+  withMessageContext,
   resolveProactiveSubagentsOfferRevision,
 } from "./ChatView.logic";
 import {
@@ -1041,6 +1044,39 @@ describe("resolveThreadErrorBanner", () => {
   ])("$name", ({ input, expected }) => {
     expect(resolveThreadErrorBanner(input)).toEqual(expected);
   });
+});
+
+it("binds only replies, even with no loaded history, preserving ordinary code citations", () => {
+  const citation = {
+    version: 1 as const,
+    threadId: ThreadId.make("origin"),
+    environmentId: EnvironmentId.make("dev"),
+    messageId: MessageId.make("msg"),
+    start: 0,
+    end: 4,
+    text: "Done",
+    prefix: "",
+    suffix: "",
+  };
+  const reply = responseContextRecord({
+    citation,
+    itemId: TurnItemId.make("unloaded"),
+    subagents: [{ threadId: ThreadId.make("agent"), title: "Reviewer" }],
+  });
+  const code = "if test:\n    return 0\nreturn 1";
+  const cite = serializeAssistantCitation({
+    ...citation,
+    text: code,
+    end: code.length,
+    comment: "Explain the indent",
+  });
+  const text = `${cite} Keep this. ${serializeAssistantCitation(citation)} Remove this.`;
+  const result = withMessageContext({ text, context: undefined, inlineReplies: [reply] });
+  expect(result.context?.records).toEqual([reply]);
+  expect(result.text).toBe(
+    `${cite} Keep this. [Done](t3-context://v1/response/${reply.contextId}) Remove this.`,
+  );
+  expect(withMessageContext({ text, context: undefined })).toEqual({ text });
 });
 
 describe("snapshotComposerSend", () => {

@@ -1,10 +1,6 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
-import {
-  collectAssistantCitations,
-  withAssistantCitationComment,
-} from "@t3tools/shared/assistantCitations";
-import { readResponseSubagents, readThreadTurnItems } from "../state/entities";
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import {
   isInsideMarkdownCode,
   replaceComposerContextReferences,
@@ -114,7 +110,6 @@ import {
 } from "~/lib/composerContextReferences";
 import {
   isResponseContextRecord,
-  responseContextRecord,
   responseContextReference,
   previewAnnotationContextLabel,
   reviewCommentContextLabel,
@@ -1464,6 +1459,7 @@ export interface ComposerSendContents {
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
   /** The response the message replies to. `prompt` already leads with its reference. */
   readonly replyTo: ResponseContextRecord | null;
+  readonly inlineReplies?: readonly ResponseContextRecord[] | undefined;
 }
 
 /**
@@ -1494,6 +1490,7 @@ export function snapshotComposerSend(contents: ComposerSendContents) {
     threadContexts: [...contents.threadContexts],
     environmentContexts: [...contents.environmentContexts],
     replyTo: contents.replyTo,
+    inlineReplies: contents.inlineReplies,
     messageText,
     /** What a failed send puts back in the composer: the reply returns above it, not in the text. */
     draftText: contents.replyTo
@@ -1598,37 +1595,31 @@ export function boundAttachmentIds(
 }
 
 export function withMessageContext(input: {
-  readonly thread: ScopedThreadRef;
+  readonly inlineReplies?: readonly ResponseContextRecord[] | undefined;
   readonly text: string;
   readonly context: OrchestrationMessageContext | undefined;
 }): { readonly text: string; readonly context?: OrchestrationMessageContext } {
-  const { text, context, thread } = input;
+  const { text, context, inlineReplies } = input;
   const original = context ? { text, context } : { text };
-  // Inline replies survive removal of the banner. Bind each distinct answer to its source
-  // while keeping repeated passages as separate citations in the text.
-  if (!text.includes("t3-citation:")) return original;
-  const items = readThreadTurnItems(thread);
+  if (!inlineReplies?.length) return original;
+  // Match only the draft's explicit replies. Ordinary Cite chips stay verbatim, and
+  // the source and agent IDs still work when the original answer is no longer loaded.
   const records = [...(context?.records ?? [])];
   const seen = new Set(records.filter(isResponseContextRecord).map((r) => r.citation.messageId));
   let result = "";
   let offset = 0;
   for (const { citation, start, end } of collectAssistantCitations(text)) {
-    if (
-      citation.environmentId !== thread.environmentId ||
-      citation.threadId !== thread.threadId ||
-      seen.has(citation.messageId) ||
-      isInsideMarkdownCode(text, start)
-    )
-      continue;
-    const itemId = items.find(
-      ({ item }) => item.type === "assistant_message" && item.messageId === citation.messageId,
-    )?.sourceItemId;
-    if (!itemId) continue;
-    const record = responseContextRecord({
-      citation: withAssistantCitationComment(citation, ""),
-      itemId,
-      subagents: readResponseSubagents(thread, itemId),
-    });
+    if (seen.has(citation.messageId) || isInsideMarkdownCode(text, start)) continue;
+    const record = inlineReplies.find(
+      ({ citation: source }) =>
+        source.environmentId === citation.environmentId &&
+        source.threadId === citation.threadId &&
+        source.messageId === citation.messageId &&
+        source.start === citation.start &&
+        source.end === citation.end &&
+        source.text === citation.text,
+    );
+    if (!record) continue;
     seen.add(citation.messageId);
     records.push(record);
     result +=
