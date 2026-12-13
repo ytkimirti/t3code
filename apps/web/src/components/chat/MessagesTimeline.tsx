@@ -1,3 +1,5 @@
+import { readResponseSubagents } from "../../state/entities";
+import { responseContextRecord } from "~/lib/composerContextRecords";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
@@ -1755,11 +1757,31 @@ const ConversationTimeline = memo(function ConversationTimeline({
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.
             data-thread-find-highlights={findActive ? "" : undefined}
           >
-            {(onCiteAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
+            {(onReplyToResponse ||
+              onCiteAssistantText ||
+              onAskAssistantTextInSideChat ||
+              readFromHere) &&
             citationThreadRef ? (
               <AssistantSelectionToolbar
                 viewport={timelineViewportElement}
                 threadRef={citationThreadRef}
+                replyFor={(id) => {
+                  if (!onReplyToResponse) return;
+                  const row = rows.find(
+                    (entry) => entry.kind === "message" && entry.message.id === id,
+                  );
+                  if (row?.kind !== "message" || row.message.streaming || !row.projectedItem)
+                    return;
+                  const itemId = row.projectedItem.sourceItemId;
+                  return (citation) =>
+                    onReplyToResponse(
+                      responseContextRecord({
+                        citation,
+                        itemId,
+                        subagents: readResponseSubagents(citation, itemId),
+                      }),
+                    );
+                }}
                 {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
                 {...(getShortcutContext ? { getShortcutContext } : {})}
                 {...(onAskAssistantTextInSideChat

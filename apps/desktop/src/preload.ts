@@ -109,6 +109,10 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 // Toggling this setting relaunches the app; cache per window to avoid repeated sync IPC.
 let cachedLocalEnvironmentEnabled: boolean | undefined;
 
+ipcRenderer.on("fork:voice", (_event, action: string) => {
+  window.dispatchEvent(new CustomEvent("fork:voice", { detail: action }));
+});
+
 contextBridge.exposeInMainWorld("desktopBridge", {
   connectConfig: __T3CODE_BUILD_CONNECT_CONFIG__,
   isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,

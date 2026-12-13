@@ -1,5 +1,5 @@
 import { msg, useGT, useMessages } from "gt-react";
-import { CheckIcon, XIcon } from "lucide-react";
+import { CheckIcon, LockKeyholeIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { m } from "../../i18n/messages";
@@ -49,6 +49,7 @@ function voiceFile(samples: Float32Array) {
 }
 
 type Note = {
+  locked: boolean;
   startedAt: number | null;
   finish: () => void;
   cancel: () => void;
@@ -96,6 +97,9 @@ function RecordingPill({ note, level }: { note: Note; level: number }) {
         aria-live={starting ? "polite" : "off"}
         aria-label={status ?? undefined}
       >
+        {note.locked && (
+          <LockKeyholeIcon aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+        )}
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {formatElapsed(elapsed)} / {formatElapsed(limit)}
         </span>
@@ -140,8 +144,8 @@ export function ForkVoiceNote({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the window shortcut and microphone for exactly one draft
   useLayoutEffect(() => {
     let current: Note | null = null;
-    let holding = false;
-    const start = () => {
+    let lastTap = -Infinity;
+    const start = (locked: boolean) => {
       const abort = new AbortController();
       const { signal } = abort;
       let finishing = false;
@@ -154,7 +158,7 @@ export function ForkVoiceNote({
         if (recorder.uri) capture.deleteRecording(recorder.uri);
         recordingDraft = null;
         current = null;
-        holding = false;
+        lastTap = -Infinity;
         pendingDraftWork.end(draftKey);
         setNote(null);
       };
@@ -199,7 +203,7 @@ export function ForkVoiceNote({
       const { recorder } = capture;
       recordingDraft = draftKey;
       pendingDraftWork.begin(draftKey);
-      current = { startedAt: null, cancel, finish };
+      current = { locked, startedAt: null, cancel, finish };
       setNote(current);
       void recorder
         .prepareToRecordAsync(signal)
@@ -207,7 +211,7 @@ export function ForkVoiceNote({
           if (signal.aborted) return;
           recorder.record();
           limitTimer = window.setTimeout(finish, limit * 1_000);
-          current = { startedAt: Date.now(), cancel, finish };
+          current = { locked, startedAt: Date.now(), cancel, finish };
           setNote(current);
         })
         .catch(() =>
@@ -227,31 +231,64 @@ export function ForkVoiceNote({
         current.cancel();
         return;
       }
-      // Karabiner resolves Command chords first. F17 toggles; F18 is down only while held.
+      // Karabiner emits only isolated right-Command taps or holds, not normal chords.
       if (event.key === "F17" || event.key === "F18") {
-        if (!current && (recordingDraft !== null || !canStart())) return;
+        if (!current && (recordingDraft !== null || !canStart())) {
+          lastTap = -Infinity;
+          return;
+        }
         event.preventDefault();
         event.stopImmediatePropagation();
         if (event.repeat) return;
-        if (event.key === "F17" && current) current.finish();
-        else if (!current) {
-          holding = event.key === "F18";
-          start();
+        const tap = event.key === "F17";
+        if (current) {
+          if (tap && current.locked) current.finish();
+          return;
         }
-      } else if (holding && event.metaKey) current?.cancel();
+        const now = performance.now();
+        if (tap && now - lastTap > 350) {
+          lastTap = now;
+          return;
+        }
+        lastTap = -Infinity;
+        start(tap);
+      } else {
+        lastTap = -Infinity;
+        if (current && !current.locked && event.metaKey) current.cancel();
+      }
     };
     const up = (event: KeyboardEvent) => {
-      if (event.key !== "F18" || !holding) return;
-      holding = false;
-      current?.finish();
+      if (event.key !== "F18" || !current || current.locked) return;
+      current.finish();
       event.preventDefault();
       event.stopImmediatePropagation();
     };
-    const blur = () => current?.finish();
+    const blur = () => {
+      lastTap = -Infinity;
+      if (current && !current.locked) current.finish();
+    };
+    let backgroundHold = false;
+    const background = (event: Event) => {
+      const action: unknown = (event as CustomEvent<unknown>).detail;
+      if (action === "reset") lastTap = -Infinity;
+      if (action === "release" || action === "cancel") {
+        if (backgroundHold && current && !current.locked) {
+          if (action === "cancel") current.cancel();
+          else current.finish();
+        }
+        backgroundHold = false;
+      } else if (action === "tap" || action === "hold") {
+        const wasIdle = !current;
+        down(new KeyboardEvent("keydown", { key: action === "tap" ? "F17" : "F18" }));
+        if (action === "hold" && wasIdle) backgroundHold = !!current;
+      }
+    };
+    view.addEventListener("fork:voice", background);
     view.addEventListener("keydown", down, true);
     view.addEventListener("keyup", up, true);
     view.addEventListener("blur", blur);
     return () => {
+      view.removeEventListener("fork:voice", background);
       view.removeEventListener("keydown", down, true);
       view.removeEventListener("keyup", up, true);
       view.removeEventListener("blur", blur);

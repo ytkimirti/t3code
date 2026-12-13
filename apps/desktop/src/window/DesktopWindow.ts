@@ -10,6 +10,7 @@ import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 
 import * as Electron from "electron";
+import { listenForBackgroundVoice } from "./forkBackgroundVoice.ts";
 import { msg } from "gt-i18n";
 
 import {
@@ -1204,6 +1205,8 @@ export const make = Effect.gen(function* () {
 
     // Desktop IPC only answers the main window, so register it before its renderer can call in.
     yield* electronWindow.setMain(window);
+    if (environment.platform === "darwin" && !environment.isDevelopment)
+      listenForBackgroundVoice(window);
     remoteRequestHeaderOwner = window;
     const detachRemoteRequestHeaders = installMainWindowRemoteRequestHeaderPolicy(
       window.webContents.session,

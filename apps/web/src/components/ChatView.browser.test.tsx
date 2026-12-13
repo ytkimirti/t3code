@@ -566,15 +566,25 @@ it("/side sends the draft's attachments and context, and keeps them when it does
     1,
   );
 
-  // A reply alone is enough to send.
-  await page.getByRole("button", { name: "Reply to this response" }).first().click();
+  // A selected reply alone is enough to send, with no typed comment.
+  const answer = page.getByText(`Answer 0 for ${thread.id}.`).first().element();
+  await userEvent.click(answer);
+  const text = answer.firstChild!;
+  const selection = document.getSelection()!;
+  selection.setBaseAndExtent(text, 7, text, 12);
+  await page.getByRole("button", { name: "Reply", exact: true }).first().click();
   await userEvent.click(editor);
   await insertText("/side ");
   await userEvent.keyboard("{Enter}");
   await sentMessage(
     {
       context: expect.objectContaining({
-        records: [expect.objectContaining({ kind: "response" })],
+        records: [
+          expect.objectContaining({
+            kind: "response",
+            citation: expect.objectContaining({ text: "0 for", start: 7 }),
+          }),
+        ],
       }),
     },
     2,

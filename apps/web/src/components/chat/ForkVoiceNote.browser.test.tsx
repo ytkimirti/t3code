@@ -15,7 +15,7 @@ function key(value = "F17", metaKey = false) {
   return event.defaultPrevented;
 }
 
-it("attaches microphone samples as a WAV on tap or hold and drops cancelled or switched drafts", async () => {
+it("attaches microphone samples as a WAV on double tap or hold and drops cancelled or switched drafts", async () => {
   await userEvent.keyboard("a");
   const context = new AudioContext();
   const oscillator = context.createOscillator();
@@ -53,7 +53,13 @@ it("attaches microphone samples as a WAV on tap or hold and drops cancelled or s
   };
   key("c", true);
   expect(mic).not.toHaveBeenCalled();
+  key();
+  expect(mic).not.toHaveBeenCalled();
+  key("c", true);
+  key();
+  expect(mic).not.toHaveBeenCalled();
   await start("F17");
+  window.dispatchEvent(new Event("blur"));
   key("c", true);
   await screen.rerender(view("a", false));
   expect(attach).not.toHaveBeenCalled();
@@ -72,12 +78,25 @@ it("attaches microphone samples as a WAV on tap or hold and drops cancelled or s
   window.dispatchEvent(new KeyboardEvent("keyup", { key: "F18" }));
   await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(2));
   key();
+  key();
   expect(key("Escape")).toBe(true);
   expect(pendingDraftWork.has("a")).toBe(false);
   key();
+  key();
+  expect(pendingDraftWork.has("a")).toBe(true);
   await screen.rerender(view("b"));
   expect(pendingDraftWork.has("a")).toBe(false);
   expect(attach).toHaveBeenCalledTimes(2);
+  const send = (detail: string) => window.dispatchEvent(new CustomEvent("fork:voice", { detail }));
+  send("hold");
+  expect(pendingDraftWork.has("b")).toBe(true);
+  send("cancel");
+  expect(pendingDraftWork.has("b")).toBe(false);
+  send("tap");
+  send("tap");
+  await expect.element(screen.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
+  send("tap");
+  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(3));
   expect(mic).toHaveBeenCalled();
   expect(background).not.toHaveBeenCalled();
 });

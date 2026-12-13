@@ -440,9 +440,9 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
           lines.push(`subagent environmentId: ${subagent.environmentId}`);
         }
       }
-      // The opening stays: without it an agent rereads a response it already has, to be sure.
+      // A reply may quote a passage well past the opening.
       lines.push(
-        `starts: ${citation.text.replace(/\s+/g, " ").trim()}`,
+        `${citation.start > 0 ? "quoted passage" : "starts"}: ${citation.text.replace(/\s+/g, " ").trim()}`,
         `Read it in full: t3_thread_read(${JSON.stringify({ threadId: citation.threadId, itemId: record.itemId })})`,
       );
       return lines.join("\n");

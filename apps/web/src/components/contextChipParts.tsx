@@ -1,6 +1,13 @@
 import type { EnvironmentId, ProjectId, PullRequestContextMetadata } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { CircleDashedIcon, FilmIcon, ImageIcon, PaperclipIcon, RefreshCwIcon } from "lucide-react";
+import {
+  AudioLinesIcon,
+  CircleDashedIcon,
+  FilmIcon,
+  ImageIcon,
+  PaperclipIcon,
+  RefreshCwIcon,
+} from "lucide-react";
 import { type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { PULL_REQUEST_STATE_PRESENTATION } from "~/components/pullRequest/pullRequestIcons";
@@ -196,6 +203,12 @@ export function FileChip(props: {
   unresolved?: boolean;
   onOpen?: (() => void) | undefined;
 }) {
+  // Only the recorder's own filenames encode a duration. Keep the actual file name
+  // for accessibility, tooltips, copying and the attachment sent to the agent.
+  const seconds = Number(
+    /^Voice-([1-9]\d{0,2})s-\d{2}-\d{2}-\d{2}\.\d{3}\.wav$/.exec(props.name)?.[1],
+  );
+  const voice = seconds > 0 && seconds <= 300;
   const state = props.unresolved
     ? ("unresolved" as const)
     : props.error
@@ -207,16 +220,31 @@ export function FileChip(props: {
         <CircleDashedIcon />
       ) : props.error ? (
         <RefreshCwIcon />
+      ) : voice ? (
+        <AudioLinesIcon aria-hidden="true" className="text-primary" />
       ) : props.isVideo ? (
         <FilmIcon />
       ) : (
         <PaperclipIcon />
       )}
-      <AttachmentReferenceLabel name={props.name} suffix={props.suffix} />
+      {voice ? (
+        <span className="whitespace-nowrap tabular-nums">
+          {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+          {props.suffix ? ` ${props.suffix}` : ""}
+        </span>
+      ) : (
+        <AttachmentReferenceLabel name={props.name} suffix={props.suffix} />
+      )}
     </>
   );
   const attributes = {
     ...(state ? { state } : {}),
+    ...(voice
+      ? {
+          className:
+            "gap-1 rounded-full bg-foreground/7 px-2 py-0.5 align-middle text-[0.88em] hover:bg-foreground/12",
+        }
+      : {}),
     "aria-label": [props.accessibleLabel, props.suffix].filter(Boolean).join(", "),
     "data-markdown-copy": props.copyMarkdown,
     "data-context-unresolved": props.unresolved ? "true" : undefined,
