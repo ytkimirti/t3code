@@ -23008,11 +23008,6 @@
   "fb3e47fd490abb12": "Wyczyść wyszukiwanie wątków",
   "dc86c8aff6df73a3": ["Nowy wątek w bieżącym projekcie: Shift+klik (", ["shortcut"], ")"],
   "632c589328065f7f": "Nowy wątek w bieżącym projekcie: Shift+klik",
-  "0470729a34dd357e": [
-    "Zajmuje ",
-    ["usage"],
-    ", gdy tej maszynie brakuje pamięci. Zatrzymanie go pomoże pozostałym."
-  ],
   "1b5ae1eb8c0df5a5": [
     "Zajmuje ",
     ["usage"],
