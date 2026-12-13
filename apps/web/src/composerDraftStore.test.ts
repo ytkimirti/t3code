@@ -1,3 +1,5 @@
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import { responseContextRecord } from "./lib/composerContextRecords";
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
 import { createEnvironmentThreadShellAtoms } from "@t3tools/client-runtime/state/threads";
 import {
@@ -21,6 +23,8 @@ import {
   defaultInstanceIdForDriver,
   DEFAULT_MODEL_BY_PROVIDER,
   EnvironmentId,
+  MessageId,
+  TurnItemId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -276,6 +280,32 @@ describe("composerDraftStore file attachments", () => {
 
   beforeEach(() => {
     resetComposerDraftStore();
+  });
+
+  it("forgets a removed reply even when the same selection is cited again", () => {
+    const store = useComposerDraftStore.getState();
+    const record = responseContextRecord({
+      citation: {
+        version: 1,
+        ...threadRef,
+        messageId: MessageId.make("answer"),
+        text: "Done",
+        start: 0,
+        end: 4,
+        prefix: "",
+        suffix: "",
+      },
+      itemId: TurnItemId.make("source"),
+      subagents: [],
+    });
+    const quote = serializeAssistantCitation(record.citation);
+    store.setPrompt(threadRef, quote);
+    store.setInlineReplies(threadRef, [record]);
+    store.setPrompt(threadRef, serializeAssistantCitation({ ...record.citation, comment: "why?" }));
+    expect(store.getComposerDraft(threadRef)?.inlineReplies).toEqual([record]);
+    store.setPrompt(threadRef, "keep this");
+    store.setPrompt(threadRef, `keep this ${quote}`);
+    expect(store.getComposerDraft(threadRef)?.inlineReplies).toEqual([]);
   });
 
   it("persists uploaded file references without including file contents", () => {

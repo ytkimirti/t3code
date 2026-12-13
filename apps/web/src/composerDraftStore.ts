@@ -3,6 +3,7 @@ import {
   composerImageDedupKey,
   rememberComposerImageBytes,
 } from "./components/chat/composerAttachmentFiles";
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import {
   ResponseContextRecord,
@@ -84,6 +85,7 @@ import {
   removeInlineContextReference,
 } from "./lib/composerContextReferences";
 import {
+  matchesReplySource,
   fileContextReference,
   imageContextReference,
   previewAnnotationContextId,
@@ -3455,10 +3457,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           }
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
-            const nextDraft: ComposerThreadDraftState = {
-              ...existing,
-              prompt,
-            };
+            const nextDraft: ComposerThreadDraftState = { ...existing, prompt };
+            if (existing.inlineReplies?.length) {
+              const quotes = collectAssistantCitations(prompt);
+              nextDraft.inlineReplies = existing.inlineReplies.filter((record) =>
+                quotes.some(({ citation }) => matchesReplySource(record, citation)),
+              );
+            }
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) {
               delete nextDraftsByThreadKey[threadKey];

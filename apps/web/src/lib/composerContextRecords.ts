@@ -389,6 +389,21 @@ export function isResponseContextRecord(
   return record.kind === "response" && "citation" in record;
 }
 
+export function matchesReplySource(
+  record: ResponseContextRecord,
+  citation: ResponseContextRecord["citation"],
+) {
+  const source = record.citation;
+  return (
+    source.environmentId === citation.environmentId &&
+    source.threadId === citation.threadId &&
+    source.messageId === citation.messageId &&
+    source.start === citation.start &&
+    source.end === citation.end &&
+    source.text === citation.text
+  );
+}
+
 export function responseContextReference(record: ResponseContextRecord): ComposerContextReference {
   return { kind: "response", contextId: record.contextId, label: record.label };
 }

@@ -356,6 +356,21 @@ export function useComposerStash(input: {
       setComposerTrigger(null);
     }
 
+    if (entry.inlineReplies?.length && typeof composerDraftTarget !== "string") {
+      const restored = entry.inlineReplies.filter(
+        ({ citation }) =>
+          citation.threadId === composerDraftTarget.threadId &&
+          citation.environmentId === composerDraftTarget.environmentId,
+      );
+      if (restored.length)
+        useComposerDraftStore
+          .getState()
+          .setInlineReplies(composerDraftTarget, [
+            ...(getComposerDraft(composerDraftTarget)?.inlineReplies ?? []),
+            ...restored,
+          ]);
+    }
+
     let unrestoredFileNames: string[] = [];
     const expiredFileNames: string[] = [];
     const stashedFiles = entry.files ?? [];
@@ -630,7 +645,7 @@ export function useComposerStash(input: {
       });
       return;
     }
-    const replyTo = getComposerDraft(composerDraftTarget)?.replyTo;
+    const { replyTo, inlineReplies } = getComposerDraft(composerDraftTarget) ?? {};
     // Leading whitespace can be code indentation, so only trailing whitespace is dropped.
     const trimmedPrompt = promptRef.current.trimEnd();
     // A trailing chip only parses with whitespace after it, so keep one space to restore it.
@@ -738,6 +753,7 @@ export function useComposerStash(input: {
         droppedImageNames: [],
         unreadableImageNames: [],
         pendingImageCount: images.length,
+        ...(inlineReplies?.length ? { inlineReplies } : {}),
         ...(stashedRecords.length > 0 ? { records: stashedRecords } : {}),
       });
 
@@ -789,6 +805,8 @@ export function useComposerStash(input: {
         setComposerDraftThreadContexts(stashTarget, []);
         setComposerDraftEnvironmentContexts(stashTarget, []);
         setComposerDraftReplyTo(stashTarget, null);
+        if (inlineReplies?.length)
+          useComposerDraftStore.getState().setInlineReplies(stashTarget, []);
         for (const comment of composerReviewComments) {
           removeComposerDraftReviewComment(stashTarget, comment.id);
         }

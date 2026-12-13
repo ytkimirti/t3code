@@ -110,6 +110,7 @@ import {
 } from "~/lib/composerContextReferences";
 import {
   isResponseContextRecord,
+  matchesReplySource,
   responseContextReference,
   previewAnnotationContextLabel,
   reviewCommentContextLabel,
@@ -1610,15 +1611,7 @@ export function withMessageContext(input: {
   let offset = 0;
   for (const { citation, start, end } of collectAssistantCitations(text)) {
     if (seen.has(citation.messageId) || isInsideMarkdownCode(text, start)) continue;
-    const record = inlineReplies.find(
-      ({ citation: source }) =>
-        source.environmentId === citation.environmentId &&
-        source.threadId === citation.threadId &&
-        source.messageId === citation.messageId &&
-        source.start === citation.start &&
-        source.end === citation.end &&
-        source.text === citation.text,
-    );
+    const record = inlineReplies.find((candidate) => matchesReplySource(candidate, citation));
     if (!record) continue;
     seen.add(citation.messageId);
     records.push(record);
