@@ -1,3 +1,4 @@
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
   clearReadAloudHover,
@@ -281,12 +282,13 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const { threadRef, onReplyToResponse } = ctx;
+  const view = useOwnerWindow();
   if (!threadRef || !onReplyToResponse || !message.text.trim()) return null;
 
   const reply = () => {
     // The meta row can sit below trailing tool rows, so the message may be virtualized away.
     const source = [
-      ...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
+      ...view.document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
     ].find(
       (element) =>
         element.dataset.assistantCitationSource === message.id &&

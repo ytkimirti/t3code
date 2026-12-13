@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { ForkVoiceNote } from "./ForkVoiceNote";
 import { pendingDraftWork } from "./pendingDraftWork";
 
@@ -97,6 +98,21 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   await expect.element(screen.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
   send("tap");
   await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(3));
+  // A locked note in another window must still receive a global stop via the main window.
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  try {
+    const popout = frame.contentWindow!;
+    await screen.rerender(<OwnerWindowContext value={popout}>{view("popout")}</OwnerWindowContext>);
+    popout.dispatchEvent(new KeyboardEvent("keydown", { key: "F17" }));
+    popout.dispatchEvent(new KeyboardEvent("keydown", { key: "F17" }));
+    expect(pendingDraftWork.has("popout")).toBe(true);
+    await expect.element(screen.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
+    send("tap");
+    await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(4));
+  } finally {
+    frame.remove();
+  }
   expect(mic).toHaveBeenCalled();
   expect(background).not.toHaveBeenCalled();
 });

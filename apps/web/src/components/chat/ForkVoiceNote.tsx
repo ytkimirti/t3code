@@ -3,6 +3,7 @@ import { CheckIcon, LockKeyholeIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { m } from "../../i18n/messages";
+import { useThreadPopoutStore } from "../../threadPopoutStore";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { chooseRecordingMicrophone } from "../../speech/browserMicrophones";
 import { createBrowserPcmCapture } from "../../speech/browserPcmCapture";
@@ -14,8 +15,8 @@ import { pendingDraftWork } from "./pendingDraftWork";
 import { VoiceInputPill, VoiceWaveform } from "./VoiceInputPill";
 
 const limit = 300;
-// One recording per window, even if focus moves between main and side chat.
-let recordingDraft: string | null = null;
+// Pop-outs share the main renderer. Only the recording owner may consume a global stop.
+let recording: Note | null = null;
 
 function voiceFile(samples: Float32Array) {
   // The capture worklet delivers mono 16 kHz floats. Write a lossless PCM16 WAV.
@@ -156,7 +157,7 @@ export function ForkVoiceNote({
         window.clearTimeout(limitTimer);
         capture.cancelRecording();
         if (recorder.uri) capture.deleteRecording(recorder.uri);
-        recordingDraft = null;
+        recording = null;
         current = null;
         lastTap = -Infinity;
         pendingDraftWork.end(draftKey);
@@ -201,9 +202,9 @@ export function ForkVoiceNote({
         onError: fail,
       });
       const { recorder } = capture;
-      recordingDraft = draftKey;
       pendingDraftWork.begin(draftKey);
       current = { locked, startedAt: null, cancel, finish };
+      recording = current;
       setNote(current);
       void recorder
         .prepareToRecordAsync(signal)
@@ -233,7 +234,13 @@ export function ForkVoiceNote({
       }
       // Karabiner emits only isolated right-Command taps or holds, not normal chords.
       if (event.key === "F17" || event.key === "F18") {
-        if (!current && (recordingDraft !== null || !canStart())) {
+        if (event.key === "F17" && recording?.locked && !event.repeat) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          recording.finish();
+          return;
+        }
+        if (!current && (recording !== null || !canStart())) {
           lastTap = -Infinity;
           return;
         }
@@ -241,10 +248,7 @@ export function ForkVoiceNote({
         event.stopImmediatePropagation();
         if (event.repeat) return;
         const tap = event.key === "F17";
-        if (current) {
-          if (tap && current.locked) current.finish();
-          return;
-        }
+        if (current) return;
         const now = performance.now();
         if (tap && now - lastTap > 350) {
           lastTap = now;
@@ -278,17 +282,25 @@ export function ForkVoiceNote({
         }
         backgroundHold = false;
       } else if (action === "tap" || action === "hold") {
+        if (!current) {
+          const { popouts, workingKey } = useThreadPopoutStore.getState();
+          const target = popouts.find((entry) => entry.key === workingKey)?.window ?? window;
+          if (recording || target !== view) {
+            lastTap = -Infinity;
+            return;
+          }
+        }
         const wasIdle = !current;
         down(new KeyboardEvent("keydown", { key: action === "tap" ? "F17" : "F18" }));
         if (action === "hold" && wasIdle) backgroundHold = !!current;
       }
     };
-    view.addEventListener("fork:voice", background);
+    window.addEventListener("fork:voice", background);
     view.addEventListener("keydown", down, true);
     view.addEventListener("keyup", up, true);
     view.addEventListener("blur", blur);
     return () => {
-      view.removeEventListener("fork:voice", background);
+      window.removeEventListener("fork:voice", background);
       view.removeEventListener("keydown", down, true);
       view.removeEventListener("keyup", up, true);
       view.removeEventListener("blur", blur);
