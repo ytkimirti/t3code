@@ -30,6 +30,10 @@ const events = new Set([
   "navigation",
 ]);
 
+// Packaged relaunch calls app.exit(), bypassing before-quit. The main process
+// registers this hook only after acquiring the app lock.
+export const insightShutdown: { flush?: () => void } = {};
+
 export function insightCounts(enabled: () => boolean) {
   const counts = new Map<string, number>();
   return {

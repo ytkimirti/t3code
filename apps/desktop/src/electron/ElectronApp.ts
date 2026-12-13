@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
+import { insightShutdown } from "../forkInsights.ts";
 
 export interface ElectronAppMetadata {
   readonly appVersion: string;
@@ -170,6 +171,7 @@ export const make = ElectronApp.of({
   }),
   exit: Effect.fn("ElectronApp.exit")(function (code) {
     return Effect.sync(() => {
+      insightShutdown.flush?.();
       Electron.app.exit(code);
     });
   }),

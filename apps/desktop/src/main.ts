@@ -1,5 +1,5 @@
 import "./forkMockKeychain.ts";
-import { insightCounts } from "./forkInsights.ts";
+import { insightCounts, insightShutdown } from "./forkInsights.ts";
 import { trackForkActivity } from "./forkActivity.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
 import { handleStdioError } from "./app/stdioErrors.ts";
@@ -267,15 +267,20 @@ const layerDesktopRuntime = layerDesktopClerk.pipe(
       Electron.ipcMain.handle("fork:insights-enabled", enabled);
       const counts = insightCounts(enabled);
       let minute = 0;
-      const flush = () => {
+      const flush = (exiting = false) => {
         const counters = counts.flush();
         if (!counters || !enabled()) return;
-        NodeFS.appendFile(
-          `${insights}/activity.jsonl`,
-          `${JSON.stringify({ minute, counters })}\n`,
-          { mode: 0o600 },
-          () => {},
-        );
+        const log = `${insights}/activity.jsonl`;
+        const line = `${JSON.stringify({ minute, counters })}\n`;
+        if (!exiting) {
+          NodeFS.appendFile(log, line, { mode: 0o600 }, () => {});
+          return;
+        }
+        try {
+          NodeFS.appendFileSync(log, line, { mode: 0o600 });
+        } catch {
+          // Local counters must not block shutdown if the directory is unavailable.
+        }
       };
       Electron.ipcMain.on("fork:insight", (event, action: unknown) => {
         if (event.senderFrame !== event.sender.mainFrame) return;
@@ -288,10 +293,11 @@ const layerDesktopRuntime = layerDesktopClerk.pipe(
       // oxlint-disable-next-line effecttsgo/global-timers -- Native desktop lifecycle; do not keep Electron open.
       const timer = setInterval(flush, 30_000);
       timer.unref();
-      Electron.app.once("before-quit", () => {
+      insightShutdown.flush = () => {
         clearInterval(timer);
-        flush();
-      });
+        flush(true);
+      };
+      Electron.app.on("before-quit", () => flush(true));
       const file = `${environment.homeDirectory}/.local/state/t3-mac-activity`;
       trackForkActivity(Electron.app, Electron.ipcMain, Date.now, (time) => {
         NodeFS.writeFile(file, `${process.pid} ${time}\n`, { mode: 0o600 }, () => {});
