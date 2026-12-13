@@ -3,6 +3,7 @@ import {
   replaceComposerContextReferences,
   restoreAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
+import { attachmentFileExtension } from "../attachmentStore.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -8390,7 +8391,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       // The title model sees audio filenames, not speech. Reuse the reply that heard it.
       const voice =
-        command.attachments.some((file) => file.mimeType.startsWith("audio/")) &&
+        command.attachments.some(
+          (file) => file.type === "file" && attachmentFileExtension(file.name) === ".wav",
+        ) &&
         isAttachmentOnlyBootstrapPrompt(
           restoreAttachmentOnlyBootstrapPrompt(
             replaceComposerContextReferences(command.text, () => ""),

@@ -568,9 +568,12 @@ describe("ThreadTitleRegenerationService", () => {
     }),
   );
 
-  it.effect.each(["", "Ultrathink:\n"] as const)(
-    "titles voice prompts with prefix %j from the first finished reply without resending the recording",
-    (prefix) =>
+  it.effect.each([
+    { prefix: "", name: "note.WAV", mimeType: "application/octet-stream" },
+    { prefix: "Ultrathink:\n", name: "Voice-7s.wav", mimeType: "audio/wav" },
+  ] as const)(
+    "titles voice prompts with $name from the first finished reply without resending the recording",
+    ({ prefix, name, mimeType }) =>
       Effect.gen(function* () {
         const harness = makeHarness();
         yield* Effect.gen(function* () {
@@ -578,12 +581,12 @@ describe("ThreadTitleRegenerationService", () => {
           const threads = yield* ThreadManagement.ThreadManagementService;
           const sink = yield* EventSink.EventSinkV2;
           const threadId = yield* createThread({ command: "voice:create", thread: "voice" });
-          const text = `${prefix}[Voice-7s.wav](t3-context://v1/file/file_recording)`;
+          const text = `${prefix}[${name}](t3-context://v1/file/file_recording)`;
           const audio = {
             type: "file",
             id: "recording",
-            name: "Voice-7s.wav",
-            mimeType: "audio/wav",
+            name,
+            mimeType,
             sizeBytes: 1200,
           } as const;
           yield* dispatchUserMessage({
@@ -604,13 +607,14 @@ describe("ThreadTitleRegenerationService", () => {
           yield* TestClock.adjust("3 minutes");
           assert.equal((yield* claim)._tag, "None");
           const answer = "I'll fix the Command key recording shortcut.";
-          for (const status of ["interrupted", "completed"] as const) {
+          for (const phase of ["interrupted", "blank", "completed"] as const) {
+            const status = phase === "blank" ? "completed" : phase;
             const now = yield* DateTime.now;
-            const nodeId = NodeId.make(`voice:${status}`);
+            const nodeId = NodeId.make(`voice:${phase}`);
             yield* sink.write({
               events: [
                 {
-                  id: EventId.make(`voice:node:${status}`),
+                  id: EventId.make(`voice:node:${phase}`),
                   type: "node.updated",
                   threadId,
                   occurredAt: now,
@@ -624,24 +628,24 @@ describe("ThreadTitleRegenerationService", () => {
                   },
                 },
                 {
-                  id: EventId.make(`voice:answer:${status}`),
+                  id: EventId.make(`voice:answer:${phase}`),
                   type: "message.updated",
                   threadId,
                   occurredAt: now,
                   payload: {
                     ...prompt,
                     nodeId,
-                    id: MessageId.make(`voice:answer:${status}`),
+                    id: MessageId.make(`voice:answer:${phase}`),
                     role: "assistant",
                     streaming: false,
                     attachments: [],
-                    text: status === "completed" ? answer : "I'll che",
+                    text: phase === "blank" ? "\n\t" : phase === "completed" ? answer : "I'll che",
                     createdAt: now,
                   },
                 },
               ],
             });
-            if (status === "interrupted") assert.equal((yield* claim)._tag, "None");
+            if (phase !== "completed") assert.equal((yield* claim)._tag, "None");
           }
           const job = yield* claim;
           if (job._tag === "None" || job.value.request.type !== "thread-title.generate")

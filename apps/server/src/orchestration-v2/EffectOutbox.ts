@@ -334,6 +334,10 @@ const rowToEffect = (row: EffectRow) =>
     })),
   );
 
+// SQLite trims only spaces by default. Match String.trim() in the title worker.
+const titleWhitespace =
+  "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+
 export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = Layer.effect(
   EffectOutboxV2,
   Effect.gen(function* () {
@@ -386,7 +390,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                 JOIN orchestration_v2_projection_nodes AS node ON node.node_id = reply.node_id
                 WHERE reply.run_id = prompt.run_id AND reply.role = 'assistant'
                   AND reply.streaming = 0 AND node.status = 'completed'
-                  AND trim(json_extract(reply.payload_json, '$.text')) != ''
+                  AND trim(json_extract(reply.payload_json, '$.text'), ${titleWhitespace}) != ''
               )
           ))
         AND NOT EXISTS (
