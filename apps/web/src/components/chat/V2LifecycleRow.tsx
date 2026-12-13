@@ -46,6 +46,7 @@ import {
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   BotIcon,
+  CalendarClockIcon,
   ChevronRightIcon,
   CircleStopIcon,
   ArrowRightLeftIcon,
@@ -682,9 +683,13 @@ function EnvironmentHandoffRow({
 }
 
 /** Marks where `/clear` or an automation started a new provider session in this thread. */
-export function FreshSessionRow() {
+export function FreshSessionRow({ automation }: { automation: boolean }) {
   const gt = useGT();
-  return <TimelineSystemDivider label={gt`New session`} icon={EraserIcon} />;
+  return automation ? (
+    <TimelineSystemDivider label={gt`Separate automation session`} icon={CalendarClockIcon} />
+  ) : (
+    <TimelineSystemDivider label={gt`New session`} icon={EraserIcon} />
+  );
 }
 
 /** A same-harness model or effort change. Shows only what changed. */

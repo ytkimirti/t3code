@@ -4940,8 +4940,16 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           info.item.message.projectedItem?.item.type === "user_message" &&
           info.item.message.projectedItem.item.freshContext ? (
             <ThreadContextDivider
-              label={gt`New session`}
-              icon="arrow.clockwise"
+              label={
+                info.item.message.projectedItem.item.scheduledTaskId
+                  ? gt`Separate automation session`
+                  : gt`New session`
+              }
+              icon={
+                info.item.message.projectedItem.item.scheduledTaskId
+                  ? "calendar.badge.clock"
+                  : "arrow.clockwise"
+              }
               iconColor={iconSubtleColor}
             />
           ) : null}

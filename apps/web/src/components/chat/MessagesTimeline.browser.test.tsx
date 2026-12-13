@@ -186,7 +186,7 @@ function message(
   text: string,
   overrides: Partial<Extract<Entry, { kind: "message" }>["message"]> = {},
   id = "message-1",
-): Entry {
+): Extract<Entry, { kind: "message" }> {
   return {
     id: `entry-${id}`,
     kind: "message",
@@ -1406,8 +1406,13 @@ describe("MessagesTimeline automation prompts", () => {
   it("folds an automation prompt into a bubble titled by its task", async () => {
     setup({ scheduledTasks: [{ id: TASK_ID, title: "Nightly triage" }] });
     await using screen = await renderTimeline([
-      message(AUTOMATION_PROMPT, { scheduledTaskId: TASK_ID }),
+      {
+        ...message(AUTOMATION_PROMPT, { scheduledTaskId: TASK_ID }),
+        projectedItem: v2Item("user_message", { freshContext: true, scheduledTaskId: TASK_ID }),
+      },
     ]);
+    expect(screen.text()).toContain("Separate automation session");
+    expect(screen.text()).not.toContain("New session");
     const row = screen.button(/^Automation/);
     expect(row.textContent).toContain("Nightly triage");
     expect(row.getAttribute("aria-expanded")).toBe("false");
