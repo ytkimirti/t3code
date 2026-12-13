@@ -246,7 +246,8 @@ export function ForkVoiceNote({
         const images = useComposerDraftStore.getState().getComposerDraft(target)?.images ?? [];
         const names = new Map<string, string>();
         const offsets: number[] = [];
-        for (const [id, { offset }] of captures) {
+        for (const entry of captures) {
+          const [id, { offset }] = entry;
           const image = images.find((entry) => entry.id === id);
           if (!image) continue;
           const ext = image.name.split(".").at(-1);
