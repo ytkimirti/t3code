@@ -715,7 +715,7 @@ interface ComposerDraftStoreState {
   addImage: (
     threadRef: ComposerThreadTarget,
     image: ComposerImageAttachment,
-    options?: { insertInline?: boolean },
+    options?: { insertInline?: boolean; insert?: ComposerContextInsertionHandler | undefined },
   ) => boolean;
   addImages: (
     threadRef: ComposerThreadTarget,
@@ -725,6 +725,7 @@ interface ComposerDraftStoreState {
       onCapacityExceeded?: (image: ComposerImageAttachment) => void;
     },
   ) => string[];
+  renameImages: (threadRef: ComposerThreadTarget, names: ReadonlyMap<string, string>) => void;
   removeImage: (threadRef: ComposerThreadTarget, imageId: string) => void;
   /** Swaps an image's bytes in place, keeping its id so references and position hold. */
   replaceImageFile: (threadRef: ComposerThreadTarget, imageId: string, file: File) => boolean;
@@ -3728,7 +3729,10 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           if (!acceptedIds.includes(image.id)) return false;
           if (options?.insertInline) {
             const reference = imageContextReference(image);
-            if (!contextInsertionHandlers.get(threadKey)?.([reference])) {
+            if (
+              !options.insert?.([reference]) &&
+              !contextInsertionHandlers.get(threadKey)?.([reference])
+            ) {
               const prompt = get().getComposerDraft(threadRef)?.prompt ?? "";
               get().setPrompt(threadRef, appendInlineContextReference(prompt, reference));
             }
@@ -3793,6 +3797,43 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           });
           capacityRejections.forEach((image) => options?.onCapacityExceeded?.(image));
           return acceptedIds;
+        },
+        renameImages: (threadRef, names) => {
+          if (!names.size) return;
+          set((state) => {
+            const key = resolveComposerDraftKey(state, threadRef);
+            if (!key) return state;
+            const draft = state.draftsByThreadKey[key];
+            if (!draft) return state;
+            const labels = new Map<string, string>();
+            const images = draft.images.map((image) => {
+              const name = names.get(image.id);
+              if (!name) return image;
+              const file = new File([image.file], name, {
+                type: image.mimeType,
+                lastModified: image.file.lastModified,
+              });
+              const renamed = { ...image, name, file };
+              const ref = imageContextReference(renamed);
+              labels.set(ref.contextId, formatInlineContextReference(ref));
+              return renamed;
+            });
+            if (!labels.size) return state;
+            const prompt = replaceComposerContextReferences(
+              draft.prompt,
+              (ref) => labels.get(ref.contextId) ?? ref.source,
+            );
+            const persistedAttachments = draft.persistedAttachments.map((item) => {
+              const name = names.get(item.id);
+              return name ? { ...item, name } : item;
+            });
+            return {
+              draftsByThreadKey: {
+                ...state.draftsByThreadKey,
+                [key]: { ...draft, prompt, images, persistedAttachments },
+              },
+            };
+          });
         },
         removeImage: (threadRef, imageId) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";

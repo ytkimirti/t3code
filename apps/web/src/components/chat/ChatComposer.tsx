@@ -2,6 +2,7 @@ import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
+import { snapShotEditors } from "../../lib/desktopSnapShot";
 import type { ComposerAttachmentInsertion } from "../composerAttachmentInsertion";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
 import { useOwnerWindow } from "../../lib/ownerWindow";
@@ -3820,8 +3821,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this composer's context insertion handler in the draft store for the current target
   useEffect(() => {
-    return setContextInsertionHandler(composerDraftTarget, insertContextReferencesAtCaretStable);
-  }, [composerDraftTarget, insertContextReferencesAtCaretStable, setContextInsertionHandler]);
+    const unregister = setContextInsertionHandler(
+      composerDraftTarget,
+      insertContextReferencesAtCaretStable,
+    );
+    const capture = () =>
+      attachmentTargetKeyRef.current === composerDraftTargetKey
+        ? composerEditorRef.current?.captureAttachmentInsertion()
+        : undefined;
+    snapShotEditors.set(composerDraftTargetKey, capture);
+    return () => {
+      unregister?.();
+      if (snapShotEditors.get(composerDraftTargetKey) === capture)
+        snapShotEditors.delete(composerDraftTargetKey);
+    };
+  }, [
+    composerDraftTarget,
+    composerDraftTargetKey,
+    insertContextReferencesAtCaretStable,
+    setContextInsertionHandler,
+  ]);
 
   // Capture drops before the editor; mention handlers own native propagation and moves.
   const composerMentionDragHandlers = makeComposerMentionDragHandlers({
@@ -4960,8 +4979,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     return;
                   }
                   const result = await stageComposerAttachments([file]);
+                  if (!result.staged) throw new Error("Voice note not attached");
                   if (
-                    result.staged &&
                     !result.inserted &&
                     composerMountedRef.current &&
                     attachmentTargetKeyRef.current === attachmentTargetKey

@@ -1,3 +1,4 @@
+import type { ComposerAttachmentInsertion } from "../composerAttachmentInsertion";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   type DesktopBridge,
@@ -13,6 +14,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { m } from "../../i18n/messages";
 
 import {
+  composerTargetKey,
   type ComposerImageAttachment,
   type DraftId,
   type PersistedComposerImageAttachment,
@@ -44,6 +46,7 @@ import {
   dispatchSnapShotComposerFocus,
   getDesktopSnapShotBridge,
   readVoiceSnapShot,
+  snapShotEditors,
   type VoiceSnapShot,
 } from "../../lib/desktopSnapShot";
 import {
@@ -54,6 +57,10 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { readComposerImageBytes } from "../chat/composerAttachmentFiles";
 
 type CaptureTarget = DraftId | ScopedThreadRef;
+type PendingCapture = {
+  insertion: ComposerAttachmentInsertion | undefined;
+  voice: VoiceSnapShot | undefined;
+};
 type CaptureFailure = "missing-project" | "delivery";
 
 function isSameCaptureTarget(a: CaptureTarget, b: CaptureTarget): boolean {
@@ -171,14 +178,14 @@ export async function deliverSnapShot(
   bridge: DesktopBridge,
   item: DesktopPendingSnapShot,
   resolveTarget: () => CaptureTarget,
-  voice?: VoiceSnapShot,
+  pending?: PendingCapture,
 ): Promise<void> {
   const store = useComposerDraftStore.getState();
   updateSnapShotAnimationSource(item.id, item.source);
   const capture = await bridge.readSnapShot(item.id);
   const { compressImageToByteLimit, dataUrlToFile, readFileAsDataUrl } =
     await import("../../lib/imageCompression");
-  const original = dataUrlToFile(capture.dataUrl, voice?.name ?? capture.name, capture.mimeType);
+  const original = dataUrlToFile(capture.dataUrl, capture.name, capture.mimeType);
   const compressed = await compressImageToByteLimit(original, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
   if (!compressed.ok) {
     finishSnapShotAnimation(item.id);
@@ -210,14 +217,14 @@ export async function deliverSnapShot(
     // Only question drafts may bypass addImage's thread-session gate.
     const added =
       questionAttachmentCount === null
-        ? store.addImage(target, image, { insertInline: true })
+        ? store.addImage(target, image, { insertInline: true, insert: pending?.insertion?.insert })
         : questionAttachmentCount < PROVIDER_SEND_TURN_MAX_ATTACHMENTS &&
           store.addImages(target, [image]).includes(capture.id);
     if (!added) throw new Error(m(msg("Remove an attachment, then try this capture again.")));
   }
   const persisted: PersistedComposerImageAttachment = {
     id: capture.id,
-    name: image.name,
+    name: file.name,
     mimeType: file.type,
     sizeBytes: file.size,
     dataUrl,
@@ -274,7 +281,13 @@ export function SnapShotCoordinator() {
   const animateCaptures = useClientSettings((settings) => settings.snapShotAnimations);
   const enabled = useClientSettings((settings) => settings.snapShotEnabled);
   const captureTargetsRef = useRef(new Map<string, Promise<CaptureTarget | null>>());
-  const voiceShotsRef = useRef(new Map<string, VoiceSnapShot>());
+  const pendingRef = useRef(new Map<string, PendingCapture>());
+  const settle = (id: string) => {
+    const pending = pendingRef.current.get(id);
+    pending?.insertion?.dispose();
+    pending?.voice?.settled();
+    pendingRef.current.delete(id);
+  };
   const questionPinsRef = useRef(new Map<string, DraftId | null>());
   const targetResolutionRef = useRef<Promise<CaptureTarget | null> | null>(null);
   const drainingRef = useRef<Promise<void> | null>(null);
@@ -376,7 +389,8 @@ export function SnapShotCoordinator() {
             resolveCaptureTarget,
           );
           if (!getClientSettings().snapShotEnabled) return;
-          const voice = voiceShotsRef.current.get(item.id);
+          const pending = pendingRef.current.get(item.id);
+          const voice = pending?.voice;
           const target = capturedTarget
             ? (resolveExistingSnapShotTarget(capturedTarget, routeThreadRef) ??
               (voice && useComposerDraftStore.getState().getComposerDraft(voice.target)
@@ -384,7 +398,7 @@ export function SnapShotCoordinator() {
                 : null))
             : null;
           if (!target) {
-            voice?.settled();
+            settle(item.id);
             if (!defaultProjectFallbackReady) continue;
             await dismissSnapShotAnimation(item.id);
             reportOnce(
@@ -412,9 +426,8 @@ export function SnapShotCoordinator() {
                   item.id,
                   resolveExistingSnapShotTarget(target, routeThreadRef) ?? target,
                 ),
-              voice,
+              pending,
             );
-            voiceShotsRef.current.delete(item.id);
             captureTargetsRef.current.delete(item.id);
             questionPinsRef.current.delete(item.id);
             soundedCaptureIdsRef.current.delete(item.id);
@@ -433,7 +446,7 @@ export function SnapShotCoordinator() {
               }),
             );
           }
-          voice?.settled();
+          settle(item.id);
         }
       } while (rerunRequestedRef.current && getClientSettings().snapShotEnabled);
     })()
@@ -463,18 +476,21 @@ export function SnapShotCoordinator() {
       switch (event.type) {
         case "requested": {
           // Pin the audio position before the region picker opens, not when the drag ends.
-          const voice = readVoiceSnapShot();
-          if (voice) {
-            voiceShotsRef.current.set(event.id, voice);
-            captureTargetsRef.current.set(event.id, Promise.resolve(voice.target));
-            questionPinsRef.current.set(event.id, null);
-            return;
-          }
+          const voice = readVoiceSnapShot(event.id);
           const current = readSettledTarget(readLastRouteTarget());
-          const target = current ? resolveExistingSnapShotTarget(current, routeThreadRef) : null;
+          const target =
+            voice?.target ??
+            (current ? resolveExistingSnapShotTarget(current, routeThreadRef) : null);
           // Creating a new draft would navigate the renderer before a self-capture finishes.
           if (target) {
-            resolveSnapShotAttachmentTarget(questionPinsRef.current, event.id, target);
+            if (voice) questionPinsRef.current.set(event.id, null);
+            const pinned = resolveSnapShotAttachmentTarget(
+              questionPinsRef.current,
+              event.id,
+              target,
+            );
+            const insertion = snapShotEditors.get(composerTargetKey(pinned))?.();
+            pendingRef.current.set(event.id, { insertion, voice });
             void resolveSnapShotDeliveryTarget(captureTargetsRef.current, event.id, () =>
               Promise.resolve(target),
             );
@@ -506,15 +522,13 @@ export function SnapShotCoordinator() {
           void drain();
           return;
         case "cancelled":
-          voiceShotsRef.current.get(event.id)?.settled();
-          voiceShotsRef.current.delete(event.id);
+          settle(event.id);
           captureTargetsRef.current.delete(event.id);
           questionPinsRef.current.delete(event.id);
           return;
         case "failed": {
           if (event.id) {
-            voiceShotsRef.current.get(event.id)?.settled();
-            voiceShotsRef.current.delete(event.id);
+            settle(event.id);
             captureTargetsRef.current.delete(event.id);
             questionPinsRef.current.delete(event.id);
           }

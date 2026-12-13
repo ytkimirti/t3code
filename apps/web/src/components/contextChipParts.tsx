@@ -12,7 +12,7 @@ import { type ComponentProps, type CSSProperties, type MouseEvent, type ReactNod
 
 import { PULL_REQUEST_STATE_PRESENTATION } from "~/components/pullRequest/pullRequestIcons";
 import type { PullRequestContextDisplayState } from "~/lib/composerContextRecords";
-import { voiceSnapShotSeconds } from "../lib/desktopSnapShot";
+import { voiceSnapShotLabel } from "../lib/desktopSnapShot";
 import { middleTruncateAttachmentName } from "./composerInlineChip";
 import { PullRequestContextDetails } from "./PullRequestContextDetails";
 import { ContextChip, ContextChipLabel, type ContextChipKind } from "./ContextChip";
@@ -176,11 +176,6 @@ export function ImageChipButton({
   disabled?: boolean | undefined;
 }) {
   const gt = useGT();
-  const seconds = voiceSnapShotSeconds(name);
-  const label =
-    seconds === null
-      ? name
-      : `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
   return (
     <ContextChip
       render={<button type="button" disabled={disabled} />}
@@ -192,7 +187,7 @@ export function ImageChipButton({
       {...props}
     >
       <ImageIcon />
-      <AttachmentReferenceLabel name={label} suffix={suffix} />
+      <AttachmentReferenceLabel name={voiceSnapShotLabel(name)} suffix={suffix} />
     </ContextChip>
   );
 }

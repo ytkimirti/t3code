@@ -1,26 +1,30 @@
 import type { DesktopBridge } from "@t3tools/contracts";
 import type { ComposerThreadTarget } from "../composerDraftStore";
+import type { ComposerAttachmentInsertion } from "../components/composerAttachmentInsertion";
+
+export const snapShotEditors = new Map<string, () => ComposerAttachmentInsertion | undefined>();
 
 // Pop-outs share the renderer, but the recording can belong to a different chat than the route.
 export interface VoiceSnapShot {
   target: ComposerThreadTarget;
-  name: string;
   settled: () => void;
 }
-let voiceSnapShot: (() => VoiceSnapShot) | undefined;
+let voiceSnapShot: ((id: string) => VoiceSnapShot) | undefined;
 
-export function setVoiceSnapShotReader(reader: (() => VoiceSnapShot) | undefined) {
+export function setVoiceSnapShotReader(reader: typeof voiceSnapShot) {
   voiceSnapShot = reader;
 }
 
-export function readVoiceSnapShot() {
-  return voiceSnapShot?.();
+export function readVoiceSnapShot(id: string) {
+  return voiceSnapShot?.(id);
 }
 
-export function voiceSnapShotSeconds(name: string, clip?: string) {
+export function voiceSnapShotLabel(name: string) {
   const match =
-    /^Screenshot (\d+\.\d)s into Voice-(\d\d-\d\d-\d\d\.\d{3})\.(?:png|jpe?g|webp)$/.exec(name);
-  return match && (clip === undefined || match[2] === clip) ? Number(match[1]) : null;
+    /^Screenshot (\d+\.\d)s into Voice-(\d\d-\d\d-\d\d)\.\d{3}\.(?:png|jpe?g|webp)$/.exec(name);
+  if (!match) return name;
+  const seconds = Number(match[1]);
+  return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")} · ${match[2]!.replaceAll("-", ":")}`;
 }
 
 const SNAP_SHOT_FOCUS_EVENT = "t3code:focus-composer";

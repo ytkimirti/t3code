@@ -6,7 +6,7 @@ import {
   type ComposerThreadTarget,
   useComposerDraftStore,
 } from "../../composerDraftStore";
-import { setVoiceSnapShotReader, voiceSnapShotSeconds } from "../../lib/desktopSnapShot";
+import { setVoiceSnapShotReader } from "../../lib/desktopSnapShot";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { m } from "../../i18n/messages";
 import { useThreadPopoutStore } from "../../threadPopoutStore";
@@ -196,7 +196,7 @@ export function ForkVoiceNote({
       const { signal } = abort;
       let finishing = false;
       let limitTimer: number | undefined;
-      const captures: Promise<void>[] = [];
+      const captures = new Map<string, { offset: number; ready: Promise<void> }>();
       const cancel = () => {
         if (signal.aborted) return;
         abort.abort();
@@ -233,18 +233,29 @@ export function ForkVoiceNote({
         }
         // The last selection may still be compressing when the user stops the note.
         // Never strand a recording if the desktop bridge goes away during a capture.
-        if (captures.length) {
+        if (captures.size) {
           const timeout = Promise.withResolvers<void>();
-          const timer = window.setTimeout(timeout.resolve, 5_000);
-          await Promise.race([Promise.all(captures), timeout.promise]);
+          const timer = window.setTimeout(timeout.resolve, 30_000);
+          await Promise.race([
+            Promise.all(Array.from(captures.values(), (shot) => shot.ready)),
+            timeout.promise,
+          ]);
           window.clearTimeout(timer);
           if (signal.aborted) return;
         }
         const images = useComposerDraftStore.getState().getComposerDraft(target)?.images ?? [];
-        const offsets = images
-          .map((image) => voiceSnapShotSeconds(image.name, clip))
-          .filter((offset) => offset !== null);
+        const names = new Map<string, string>();
+        const offsets: number[] = [];
+        for (const [id, { offset }] of captures) {
+          const image = images.find((entry) => entry.id === id);
+          if (!image) continue;
+          const ext = image.name.split(".").at(-1);
+          names.set(id, `Screenshot ${offset.toFixed(1)}s into Voice-${clip}.${ext}`);
+          offsets.push(offset);
+        }
         await attach(voiceFile(samples, clip, offsets));
+        // A cancelled or rejected note leaves ordinary screenshots, never dangling timestamps.
+        if (!signal.aborted) useComposerDraftStore.getState().renameImages(target, names);
         cancel();
       };
       const finish = () => {
@@ -273,14 +284,10 @@ export function ForkVoiceNote({
         .then(() => {
           if (signal.aborted) return;
           recorder.record();
-          setVoiceSnapShotReader(() => {
+          setVoiceSnapShotReader((id) => {
             const { promise, resolve } = Promise.withResolvers<void>();
-            captures.push(promise);
-            return {
-              target,
-              name: `Screenshot ${(capture.recordedSamples() / 16_000).toFixed(1)}s into Voice-${clip}.png`,
-              settled: resolve,
-            };
+            captures.set(id, { offset: capture.recordedSamples() / 16_000, ready: promise });
+            return { target, settled: resolve };
           });
           limitTimer = window.setTimeout(finish, limit * 1_000);
           current = { locked, startedAt: Date.now(), cancel, finish };
