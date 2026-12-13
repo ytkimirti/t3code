@@ -320,7 +320,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   onSnapShotEvent: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, event: unknown) => {
       if (!isSnapShotEvent(event)) return;
-      if (clientPlatform === "darwin" && (event.type === "requested" || event.type === "ready")) {
+      if (clientPlatform === "darwin" && event.type !== "shortcut-changed") {
         ipcRenderer.send("fork:activity");
       }
       listener(event);

@@ -193,7 +193,7 @@ it("retains all PCM until stop, retries batch audio, and captures preferences be
   expect(platform.recorder.uri).toBeNull();
 });
 
-it.each(["dictation", "voice note"])(
+it.each(["dictation", "voice note", "retry"])(
   "keeps Mac updates paused through %s and saving",
   async (kind) => {
     using _microphone = capture();
@@ -202,14 +202,23 @@ it.each(["dictation", "voice note"])(
     const abort = new AbortController();
     const platform = createBrowserPcmCapture(
       { getMicrophoneId: () => "", onLevel() {}, onError() {} },
-      kind === "dictation" ? async () => ({ locale: "en", transcribe: async () => "" }) : undefined,
+      kind === "voice note"
+        ? undefined
+        : async () => ({ locale: "en", transcribe: async () => "" }),
     );
     window.addEventListener("fork:activity", activity);
     using _timers = fakeTimers();
     try {
-      if (kind === "dictation") await platform.transcriber.prepare({ signal: abort.signal });
-      await platform.recorder.prepareToRecordAsync(abort.signal);
-      platform.recorder.record();
+      if (kind === "retry") {
+        const original = new AbortController();
+        const transcription = await platform.transcriber.prepare({ signal: original.signal });
+        original.abort();
+        await transcription.transcribe("retained", { signal: abort.signal });
+      } else {
+        if (kind === "dictation") await platform.transcriber.prepare({ signal: abort.signal });
+        await platform.recorder.prepareToRecordAsync(abort.signal);
+        platform.recorder.record();
+      }
       activity.mockClear();
       vi.advanceTimersByTime(150_000);
       expect(activity).toHaveBeenCalledTimes(10);

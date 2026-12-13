@@ -18,6 +18,23 @@ type PreparedBrowserTranscription = PreparedVoiceTranscription & {
   readonly streaming?: VoiceStreamingSession & { readonly feed: (pcm: Float32Array) => void };
 };
 
+// A voice note or dictation keeps its signal until the result is saved. Retrying
+// a retained recording gets a new signal without opening the microphone again.
+function protectVoiceOperation(signal: AbortSignal) {
+  if (!window.desktopBridge || signal.aborted) return;
+  const active = () => window.dispatchEvent(new Event("fork:activity"));
+  active();
+  const heartbeat = window.setInterval(active, 15_000);
+  signal.addEventListener(
+    "abort",
+    () => {
+      window.clearInterval(heartbeat);
+      active();
+    },
+    { once: true },
+  );
+}
+
 export function createBrowserPcmCapture(
   input: {
     readonly getMicrophoneId: () => string | Promise<string>;
@@ -67,20 +84,7 @@ export function createBrowserPcmCapture(
       const captureSignal = signal;
       if (!captureSignal) throw new Error(m(msg("Voice transcription is not prepared.")));
       captureSignal.throwIfAborted();
-      // Both dictation and voice notes release this signal after saving, not at mic stop.
-      if (window.desktopBridge) {
-        const active = () => window.dispatchEvent(new Event("fork:activity"));
-        active();
-        const heartbeat = window.setInterval(active, 15_000);
-        captureSignal.addEventListener(
-          "abort",
-          () => {
-            window.clearInterval(heartbeat);
-            active();
-          },
-          { once: true },
-        );
-      }
+      protectVoiceOperation(captureSignal);
       if (recordingUri) URL.revokeObjectURL(recordingUri);
       recordingUri = null;
       chunks = [];
@@ -234,6 +238,8 @@ export function createBrowserPcmCapture(
             return streaming;
           },
           async transcribe(uri, transcriptionOptions) {
+            if (transcriptionOptions.signal !== options.signal)
+              protectVoiceOperation(transcriptionOptions.signal);
             const prepared = await pending;
             return prepared.transcribe(uri, transcriptionOptions);
           },
