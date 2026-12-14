@@ -304,7 +304,7 @@ export const ChatHeader = memo(function ChatHeader({
     <div
       ref={breadcrumbContainerRef}
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
+        "@container/chat-header flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
         rightPanelOpen ? "pr-10" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
@@ -464,11 +464,13 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {freehandContext?.contextUsage?.maxTokens ? (
-        <ForkContextMeter
-          key={`${activeThreadEnvironmentId}:${activeThreadId}:${freehandContext.id}`}
-          used={freehandContext.contextUsage.usedTokens}
-          limit={freehandContext.contextUsage.maxTokens}
-        />
+        <div className="shrink-0 @max-[24rem]/chat-header:not-last:hidden">
+          <ForkContextMeter
+            key={`${activeThreadEnvironmentId}:${activeThreadId}:${freehandContext.id}`}
+            used={freehandContext.contextUsage.usedTokens}
+            limit={freehandContext.contextUsage.maxTokens}
+          />
+        </div>
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
