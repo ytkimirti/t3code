@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- exercise the installed CLI protocol over a real local socket
 import * as NodeChildProcess from "node:child_process";
+import * as NodeNet from "node:net";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -40,7 +41,7 @@ describe("Freehand Slack CLI", () => {
       expect(requestUserInput.mock.calls[0]?.[0].questions[0]).toMatchObject({
         header: "Slack",
         initialAnswer: "draft",
-        forkSlack: { kind: "message", target: "D123" },
+        forkSlack: { kind: "message", target: "D123", inThread: true },
       });
       expect(acknowledged).toHaveBeenCalledOnce();
       expect(fake.post).toHaveBeenCalledExactlyOnceWith("conversations_add_message", {
@@ -51,7 +52,40 @@ describe("Freehand Slack CLI", () => {
       await expect(run("send", "D123", "--text", "draft", "--yes")).rejects.toThrow();
       await expect(run("send", "D123", "--text", " ")).rejects.toThrow();
       expect(fake.post).toHaveBeenCalledOnce();
+      requestUserInput.mockImplementationOnce(ask("React"));
+      await run("react", "C1", "1.2", "-1");
+      expect(fake.post).toHaveBeenLastCalledWith("reactions_add", {
+        channel_id: "C1",
+        timestamp: "1.2",
+        emoji: "-1",
+      });
     } finally {
+      cli.close();
+    }
+  });
+  it("withdraws a pending card when its client closes", async () => {
+    const fake = backend();
+    const opened = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+    const cli = await openSlackCli(() => Effect.sync(() => finished.resolve()), fake);
+    const socket = NodeNet.createConnection(cli.path);
+    try {
+      const runtime = {} as AcpAdapterV2ExtensionContext["runtime"];
+      cli.attach(runtime);
+      registerSlackCli({
+        runtime,
+        requestUserInput: ({ withdrawn }) => {
+          opened.resolve();
+          return Effect.as(withdrawn!, { answers: null, acknowledgeNativeResponse: Effect.void });
+        },
+      });
+      socket.write(draft + "\n");
+      await opened.promise;
+      socket.destroy();
+      await finished.promise;
+      expect(fake.post).not.toHaveBeenCalled();
+    } finally {
+      socket.destroy();
       cli.close();
     }
   });

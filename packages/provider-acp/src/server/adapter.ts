@@ -302,6 +302,8 @@ export type AcpAdapterV2NativeLogging = Pick<
 >;
 
 export interface AcpAdapterV2UserInputRequest {
+  /** Local clients can disappear while their question is still open. */
+  readonly withdrawn?: Effect.Effect<void>;
   readonly nativeItemId: string;
   readonly nativeRequestId: string;
   readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
@@ -8727,6 +8729,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             turnItem,
           });
           return {
+            withdrawn: request.withdrawn,
             answers,
             context,
             nativeResponseAcknowledgement,
@@ -8752,8 +8755,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             ).pipe(
               Effect.flatMap((pending) => {
                 if (Option.isNone(pending)) return Effect.never;
-                const { answers, requestId, transportRequestId } = pending.value;
-                return Deferred.await(answers).pipe(
+                const { answers, requestId, transportRequestId, withdrawn } = pending.value;
+                const answer = Deferred.await(answers);
+                const wait =
+                  withdrawn === undefined
+                    ? answer
+                    : Effect.raceFirst(answer, Effect.as(withdrawn, null));
+                return wait.pipe(
                   Effect.flatMap((result) =>
                     runRuntimeCallbackAtGeneration(generation, Effect.succeed(result)).pipe(
                       Effect.flatMap((checked) =>
@@ -8772,11 +8780,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   Effect.ensuring(
                     runRuntimeCallbackAtGeneration(
                       generation,
-                      Ref.update(pendingRuntimeRequests, (current) => {
+                      Ref.modify(pendingRuntimeRequests, (current) => {
                         const updated = new Map(current);
+                        const request = updated.get(String(requestId));
                         updated.delete(String(requestId));
-                        return updated;
-                      }),
+                        return [request, updated] as const;
+                      }).pipe(
+                        Effect.flatMap((request) =>
+                          withdrawn && request ? cancelRuntimeRequests([request]) : Effect.void,
+                        ),
+                      ),
                     ).pipe(Effect.asVoid),
                   ),
                 );
@@ -8806,6 +8819,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             [...current.values()],
             new Map<string, PendingRuntimeRequest>(),
           ]);
+          yield* cancelRuntimeRequests(requests);
+        });
+
+        const cancelRuntimeRequests = Effect.fnUntraced(function* (
+          requests: ReadonlyArray<PendingRuntimeRequest>,
+        ) {
           if (requests.length === 0) return;
 
           const now = yield* DateTime.now;

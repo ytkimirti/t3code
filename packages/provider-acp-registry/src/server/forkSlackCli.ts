@@ -134,6 +134,7 @@ export async function runSlackRequest(
   ask: Ask,
   ack: Ack,
   backend = { guard, post },
+  withdrawn?: Effect.Effect<void>,
 ): Promise<Result> {
   const { action, ...input } = decode(line);
   const name = tools[action];
@@ -142,11 +143,23 @@ export async function runSlackRequest(
     const id = `slack-${NodeCrypto.randomUUID()}`;
     const tool = `mcp__slack__${name}`;
     if (!(await backend.guard(id, tool, input))) return unavailable;
-    const card = forkSlackSendQuestion(tool, input, () => readForkSlackCardFile(id));
+    const card = forkSlackSendQuestion(tool, input, () => {
+      const file = readForkSlackCardFile(id);
+      return {
+        ...(file.channelId === input.channel_id ? file : {}),
+        channelId: input.channel_id,
+        inThread: "thread_ts" in input,
+      };
+    });
     if (!card || !connected()) return unavailable;
     const answers = await Effect.runPromise(
       ask(
-        { nativeItemId: id, nativeRequestId: id, questions: [card.question] },
+        {
+          nativeItemId: id,
+          nativeRequestId: id,
+          questions: [card.question],
+          ...(withdrawn ? { withdrawn } : {}),
+        },
         { method: "slack", requestId: id },
       ).pipe(
         Effect.flatMap((reply) => Effect.as(reply.acknowledgeNativeResponse, reply.answers)),
@@ -207,12 +220,15 @@ export async function openSlackCli(ack: Ack, backend = { guard, post }) {
       socket.setTimeout(0);
       const finish = (result: Result) => socket.end(JSON.stringify(result));
       if (!session.ask) return finish(unavailable);
+      const closed = Promise.withResolvers<void>();
+      socket.once("close", () => closed.resolve());
       void runSlackRequest(
         line,
         () => !socket.destroyed && !socket.readableEnded,
         session.ask,
         ack,
         backend,
+        Effect.promise(() => closed.promise),
       ).then(finish, () => finish(unavailable));
     };
     socket.on("data", receive);

@@ -14,10 +14,13 @@ Send and reactions wait for your approval in T3 Code. Only mark-read acts immedi
 Use a Slack channel or DM ID and a message timestamp like 1234567890.123456.`;
 
 function parse() {
+  const args = process.argv.slice(2);
+  // Reactions have only positional arguments, including Slack's -1 emoji.
   const {
     positionals: [action, channel_id, timestamp, emoji, ...extra],
     values,
   } = NodeUtil.parseArgs({
+    args: ["react", "unreact"].includes(args[0]) ? ["--", ...args] : args,
     allowPositionals: true,
     options: { thread: { type: "string" }, text: { type: "string" }, stdin: { type: "boolean" } },
   });
@@ -40,7 +43,7 @@ function parse() {
     if (text.trim()) return { action, channel_id, text, thread_ts: values.thread };
   } else if (!Object.keys(values).length) {
     if (action === "mark-read" && emoji === undefined) return { action, channel_id, ts: timestamp };
-    if ((action === "react" || action === "unreact") && emoji)
+    if ((action === "react" || action === "unreact") && emoji && !emoji.startsWith("--"))
       return { action, channel_id, timestamp, emoji: emoji.replace(/^:|:$/g, "") };
   }
 }
