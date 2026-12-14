@@ -65,6 +65,7 @@ export function InlineAudioPreview(props: {
     <span ref={container} data-markdown-copy={props.copyMarkdown}>
       <AudioPreview
         compact
+        probeWav={asset._tag === "Success" && /\.wav$/i.test(props.name)}
         variant={props.variant ?? "chip"}
         name={props.name}
         src={src ?? ""}

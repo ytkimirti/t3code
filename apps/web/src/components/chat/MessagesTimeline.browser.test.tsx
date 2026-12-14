@@ -1581,7 +1581,7 @@ describe("MessagesTimeline attachments", () => {
   });
 
   it.each(["loadedmetadata"])(
-    "plays audio with unknown duration after %s and updates the total later",
+    "plays audio before %s and updates the total later",
     async (readyEvent) => {
       const onOpen = vi.fn();
       const preview = (failed = false) => (
@@ -1597,13 +1597,13 @@ describe("MessagesTimeline attachments", () => {
       const audio = screen.container.querySelector("audio")!;
       const duration = vi.spyOn(audio, "duration", "get").mockReturnValue(Infinity);
       const play = vi.spyOn(audio, "play").mockResolvedValue();
-      expect(screen.button("Loading recording.webm")).toHaveProperty("disabled", true);
-      await act(() => audio.dispatchEvent(new Event(readyEvent)));
+      expect(audio.preload).toBe("none");
       expect(screen.button("Play recording.webm")).toHaveProperty("disabled", false);
-      expect(screen.text()).toContain("0:00");
-      expect(screen.text()).not.toContain("/");
       await click(screen.button("Play recording.webm"));
       expect(play).toHaveBeenCalledOnce();
+      await act(() => audio.dispatchEvent(new Event(readyEvent)));
+      expect(screen.text()).toContain("0:00");
+      expect(screen.text()).not.toContain("/");
       await act(() => {
         vi.spyOn(audio, "currentTime", "get").mockReturnValue(3);
         audio.dispatchEvent(new Event("play"));

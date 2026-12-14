@@ -1,12 +1,12 @@
 import { LoaderCircleIcon, PauseIcon, PlayIcon, TriangleAlertIcon } from "lucide-react";
 import { useGT } from "gt-react";
-import { createContext, useContext, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { audioMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
 import { middleTruncateAttachmentName } from "../composerInlineChip";
-import { Spinner } from "../ui/spinner";
+import { inlineWavDuration } from "./inlineWavDuration";
 
 export const AudioPreviewUnmountContext = createContext<((audio: HTMLAudioElement) => void) | null>(
   null,
@@ -30,6 +30,7 @@ type AudioPreviewProps = {
   readonly revision?: string | null;
   readonly onError?: () => void;
   readonly compact?: boolean;
+  readonly probeWav?: boolean;
   readonly variant?: "chip" | "bubble";
   readonly failed?: boolean;
   readonly onOpen?: (() => void) | undefined;
@@ -93,8 +94,7 @@ function AudioChip(props: AudioPreviewProps) {
   const [loadedSource, setLoadedSource] = useState<string | null>(null);
   const src = loadedSource ?? props.src;
   const [playing, setPlaying] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const audioRef = useStableCallback((element: HTMLAudioElement | null) => {
     audio.current = element;
@@ -105,7 +105,21 @@ function AudioChip(props: AudioPreviewProps) {
         audio.current = null;
       };
   });
-  const loading = !props.failed && !ready;
+  const loading = !props.failed && !props.src;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read a bounded header from T3 assets only; playback never waits for it.
+  useEffect(() => {
+    if (!props.probeWav || !src || props.failed || duration !== null || playing) return;
+    const controller = new AbortController();
+    void inlineWavDuration(src, controller.signal)
+      .then((seconds) => {
+        if (!controller.signal.aborted && seconds !== null)
+          setDuration((known) => known ?? seconds);
+      })
+      .catch(() => {
+        // Missing or unreadable headers fall back to the player's duration on play.
+      });
+    return () => controller.abort();
+  }, [src, props.probeWav, props.failed, duration, playing]);
   const open = props.onOpen ?? (props.failed ? props.onRetry : undefined);
   const actionLabel = props.failed
     ? props.onOpen
@@ -135,7 +149,9 @@ function AudioChip(props: AudioPreviewProps) {
       <span
         aria-hidden
         className="pointer-events-none absolute inset-y-0 left-0 -z-10 bg-(--context-chip-accent)/17"
-        style={{ width: `${duration > 0 ? Math.min(100, (elapsed / duration) * 100) : 0}%` }}
+        style={{
+          width: `${duration && duration > 0 ? Math.min(100, (elapsed / duration) * 100) : 0}%`,
+        }}
       />
       <ContextChipAction
         className="ml-0 [&_svg]:size-[1em]"
@@ -156,7 +172,7 @@ function AudioChip(props: AudioPreviewProps) {
             });
         }}
       >
-        {loading && props.src ? <Spinner aria-hidden /> : <Icon aria-hidden />}
+        <Icon aria-hidden />
       </ContextChipAction>
       <ContextChipLabel className={props.variant === "bubble" ? "flex-1" : "max-w-72"}>
         {open ? (
@@ -181,27 +197,26 @@ function AudioChip(props: AudioPreviewProps) {
           ? gt`Unavailable`
           : loading
             ? "..."
-            : duration > 0
-              ? elapsed > 0 || playing
-                ? `${audioTime(elapsed)} / ${audioTime(duration)}`
-                : audioTime(duration)
-              : audioTime(elapsed)}
+            : duration === null && !playing && elapsed === 0
+              ? null
+              : duration && duration > 0
+                ? elapsed > 0 || playing
+                  ? `${audioTime(elapsed)} / ${audioTime(duration)}`
+                  : audioTime(duration)
+                : audioTime(elapsed)}
       </span>
       {props.src && !props.failed ? (
         <audio
           ref={audioRef}
           hidden
-          preload="metadata"
+          preload="none"
           src={src}
           aria-label={props.name}
           onLoadedMetadata={(event) => {
             setLoadedSource(src);
-            setReady(true);
             const value = event.currentTarget.duration;
             setDuration(Number.isFinite(value) ? value : 0);
           }}
-          onLoadedData={() => setReady(true)}
-          onCanPlay={() => setReady(true)}
           onDurationChange={(event) => {
             const value = event.currentTarget.duration;
             setDuration(Number.isFinite(value) ? value : 0);
@@ -214,7 +229,7 @@ function AudioChip(props: AudioPreviewProps) {
             if (src === props.src) props.onError?.();
             else {
               setPlaying(false);
-              setReady(false);
+              setDuration(null);
               setLoadedSource(null);
             }
           }}
