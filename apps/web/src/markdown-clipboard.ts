@@ -18,6 +18,7 @@ const SANITIZED_HTML_SELECTOR = [
   MARKDOWN_CHROME_SELECTOR,
 ].join(", ");
 
+const COPYABLE_QUOTE = "blockquote[data-copyable-quote]";
 const ALERT_ATTRIBUTE = "data-markdown-alert";
 const ALERT_LABEL = "data-markdown-alert-label";
 const LIST_ITEM_CHECKBOX = ':scope > input[type="checkbox"], :scope > p > input[type="checkbox"]';
@@ -564,7 +565,9 @@ function serializeNode(node: Node, inTableCell = false): string {
     case "OL":
       return serializeList(element, true, inTableCell);
     case "BLOCKQUOTE":
-      return serializeBlockquote(element, inTableCell);
+      return element.hasAttribute("data-copyable-quote")
+        ? verbatimBlock(quotePlainText(element))
+        : serializeBlockquote(element, inTableCell);
     case "TABLE":
       return escapeTablePipes(serializeTable(element), inTableCell);
     case "DIV":
@@ -1043,6 +1046,11 @@ function mathSourceElement(wrapper: Element): Element {
 }
 
 function sanitizedHtmlFrom(container: Element): string {
+  for (const quote of container.querySelectorAll(COPYABLE_QUOTE)) {
+    const plain = document.createElement("div");
+    plain.innerText = quotePlainText(quote);
+    quote.replaceWith(plain);
+  }
   for (const diagram of container.querySelectorAll("[data-markdown-mermaid]")) {
     const source = diagram.getAttribute("data-markdown-copy");
     if (source !== null) diagram.replaceChildren(mermaidSourceHtml(source));
@@ -1205,6 +1213,16 @@ function cloneWithListMarkers(range: Range, container: Element): void {
   }
 }
 
+export function quotePlainText(quote: Element): string {
+  const content = quote.cloneNode(true) as Element;
+  for (const control of content.querySelectorAll(SANITIZED_HTML_SELECTOR)) control.remove();
+  for (const br of content.querySelectorAll("br")) {
+    if (!br.nextSibling?.textContent?.startsWith("\n")) br.replaceWith("\n");
+  }
+  for (const paragraph of content.querySelectorAll("p")) paragraph.append("\n\n");
+  return (content.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export function chatMarkdownClipboardPayload(
   selection: Selection,
 ): MarkdownClipboardPayload | null {
@@ -1247,6 +1265,15 @@ export function chatMarkdownClipboardPayload(
         texts.push(text);
         htmls.push(sanitizedHtmlFrom(container));
       }
+      continue;
+    }
+    // A drag may include the quote wrapper, or start and end inside its paragraphs.
+    if (ancestorElement?.closest(COPYABLE_QUOTE)) {
+      const text = quotePlainText(container);
+      if (!text) continue;
+      texts.push(text);
+      container.innerText = text;
+      htmls.push(sanitizedHtmlFrom(container));
       continue;
     }
     // A range spanning exactly one callout's text clones its contents but not the callout.

@@ -873,6 +873,31 @@ describe("ChatMarkdown inline code selection", () => {
 });
 
 describe("ChatMarkdown copy", () => {
+  it("copies a suggested reply as plain text with paragraphs and a signature", async () => {
+    setup();
+    await using screen = await renderText(
+      "## Suggested reply\n\n> Hi **Sam**,\n>\n> Is `a_b` > 2?\n>\n> Thanks,  \n> Jo",
+      { copyableQuotes: true },
+    );
+    const quote = screen.container.querySelector("blockquote")!;
+    const expected = "Hi Sam,\n\nIs a_b > 2?\n\nThanks,\nJo";
+    using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    await screen.getByRole("button", { name: "Copy" }).click();
+    expect(write).toHaveBeenCalledWith(expected);
+
+    const selection = window.getSelection()!;
+    const range = document.createRange();
+    selection.removeAllRanges();
+    range.selectNode(quote);
+    selection.addRange(range);
+    expect(chatMarkdownClipboardPayload(selection)?.text).toBe(expected);
+    expect(chatMarkdownClipboardPayload(selection)?.html).not.toContain("blockquote");
+    range.selectNodeContents(quote);
+    expect(chatMarkdownClipboardPayload(selection)?.text).toBe(expected);
+    range.setStart(quote.querySelector("p")!.firstChild!, 3);
+    expect(chatMarkdownClipboardPayload(selection)?.text).toBe(expected.slice(3));
+  });
+
   it("round-trips footnote references and rich definitions", async () => {
     setup();
     const source = [

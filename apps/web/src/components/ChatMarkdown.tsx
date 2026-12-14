@@ -137,7 +137,8 @@ import { useDiffThemeName } from "../lib/diffRendering";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import { useClientSettings } from "../hooks/useSettings";
-import { chatMarkdownClipboardPayload } from "../markdown-clipboard";
+import { MessageCopyButton } from "./chat/MessageCopyButton";
+import { chatMarkdownClipboardPayload, quotePlainText } from "../markdown-clipboard";
 import {
   isLocalEditorFileHref,
   normalizeMarkdownLinkHrefKey,
@@ -260,6 +261,7 @@ const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
 interface ChatMarkdownProps {
   renderInsights?: boolean;
+  copyableQuotes?: boolean;
   previewMarkdownFences?: boolean;
   /** Compact markdown transforms remove blocks before rendering inside a label. */
   inline?: boolean;
@@ -613,6 +615,7 @@ function useChatMarkdownState(
     environmentId: explicitEnvironmentId,
     onTaskListChange,
     isStreaming = false,
+    copyableQuotes = false,
     previewMarkdownFences = false,
     skills = EMPTY_MARKDOWN_SKILLS,
     onUseArtifactTemplate,
@@ -809,7 +812,7 @@ function useChatMarkdownState(
     });
   };
   const handleCopy = (event: ReactClipboardEvent<HTMLElement>) => {
-    const selection = window.getSelection();
+    const selection = event.currentTarget.ownerDocument.getSelection();
     if (!selection || selection.isCollapsed || !event.clipboardData) return;
     const payload = chatMarkdownClipboardPayload(selection);
     if (!payload) return;
@@ -1210,6 +1213,7 @@ function useChatMarkdownState(
     inline,
     mathEnabled,
     isStreaming,
+    copyableQuotes,
     previewMarkdownFences,
     linkTargetPreference,
     markdownFileLinkMetaByHref,
@@ -1333,10 +1337,30 @@ const CHAT_MARKDOWN_COMPONENTS = {
   },
   blockquote: function MarkdownBlockquote({ node: _node, children, ...props }) {
     const m = useMessages();
+    const gt = useGT();
+    const { copyableQuotes } = use(ChatMarkdownRendererContext);
+    const quoteRef = useRef<HTMLQuoteElement>(null);
     const alertKind = String((props as Record<string, unknown>)["data-alert"] ?? "");
     const alert = GITHUB_ALERT_PRESENTATIONS[alertKind];
     if (!alert) {
-      return <blockquote {...props}>{children}</blockquote>;
+      if (!copyableQuotes) return <blockquote {...props}>{children}</blockquote>;
+      return (
+        <blockquote
+          {...props}
+          ref={quoteRef}
+          data-copyable-quote=""
+          className={cn(props.className, "relative pe-7")}
+        >
+          {children}
+          <MessageCopyButton
+            text={() => (quoteRef.current ? quotePlainText(quoteRef.current) : "")}
+            label={gt`Copy`}
+            size="icon-xs"
+            variant="ghost"
+            className="absolute end-0 top-0 select-none"
+          />
+        </blockquote>
+      );
     }
     return (
       <div
@@ -2262,7 +2286,10 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
         case "table":
           return true;
         case "blockquote":
-          return GITHUB_ALERT_PRESENTATIONS[String(node.properties.dataAlert ?? "")] !== undefined;
+          return (
+            state.copyableQuotes ||
+            GITHUB_ALERT_PRESENTATIONS[String(node.properties.dataAlert ?? "")] !== undefined
+          );
         case "div":
           return artifactTemplateFromHastProperties(node.properties) !== null;
         case "input":
