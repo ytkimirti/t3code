@@ -304,7 +304,7 @@ export const ChatHeader = memo(function ChatHeader({
     <div
       ref={breadcrumbContainerRef}
       className={cn(
-        "@container/chat-header flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
+        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
         rightPanelOpen ? "pr-10" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
@@ -464,7 +464,8 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {freehandContext?.contextUsage?.maxTokens ? (
-        <div className="shrink-0 @max-[24rem]/chat-header:not-last:hidden">
+        // Give the guest indicator and its Stop sharing action the whole slot when present.
+        <div className="shrink-0 not-last:hidden">
           <ForkContextMeter
             key={`${activeThreadEnvironmentId}:${activeThreadId}:${freehandContext.id}`}
             used={freehandContext.contextUsage.usedTokens}
