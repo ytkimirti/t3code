@@ -1584,10 +1584,11 @@ describe("MessagesTimeline attachments", () => {
     "plays audio before %s and updates the total later",
     async (readyEvent) => {
       const onOpen = vi.fn();
-      const preview = (failed = false) => (
+      const preview = (failed = false, src = "data:audio/webm;base64,") => (
         <AudioPreview
           compact
-          src="data:audio/webm;base64,"
+          src={src}
+          revision="same-file"
           name="recording.webm"
           failed={failed}
           onOpen={onOpen}
@@ -1601,6 +1602,9 @@ describe("MessagesTimeline attachments", () => {
       expect(screen.button("Play recording.webm")).toHaveProperty("disabled", false);
       await click(screen.button("Play recording.webm"));
       expect(play).toHaveBeenCalledOnce();
+      const initialUrl = audio.src;
+      await screen.rerender(<div dir="rtl">{preview(false, "/renewed.webm")}</div>);
+      expect(screen.container.querySelector("audio")?.src).toBe(initialUrl);
       await act(() => audio.dispatchEvent(new Event(readyEvent)));
       expect(screen.text()).toContain("0:00");
       expect(screen.text()).not.toContain("/");

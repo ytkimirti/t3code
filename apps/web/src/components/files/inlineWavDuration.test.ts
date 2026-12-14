@@ -24,6 +24,21 @@ it("reads a bounded WAV header even with padded metadata before the audio", asyn
   expect(request).toHaveBeenCalledWith("/clip.wav", { headers: { Range: "bytes=0-1023" }, signal });
 });
 
+it("recognizes FFmpeg's extensible 24-bit PCM header", async () => {
+  const header = Uint8Array.from(
+    atob(
+      "UklGRo4TCABXQVZFZm10ICgAAAD+/wIARKwAAJgJBAAGABgAFgAYAAMAAAABAAAAAAAQAIAAAKoAOJtxTElTVBoAAABJTkZPSVNGVA0AAABMYXZmNjEuNy4xMDMAAGRhdGEwEwgA",
+    ),
+    (char) => char.charCodeAt(0),
+  );
+  using _request = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(
+      new Response(header, { status: 206, headers: { "content-length": String(header.length) } }),
+    );
+  expect(await inlineWavDuration("/clip.wav", new AbortController().signal)).toBe(2);
+});
+
 it("cancels the body instead of downloading a full file when a proxy ignores Range", async () => {
   const cancel = vi.fn();
   using _request = vi

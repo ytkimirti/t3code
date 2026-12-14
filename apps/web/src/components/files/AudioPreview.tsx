@@ -105,6 +105,10 @@ function AudioChip(props: AudioPreviewProps) {
         audio.current = null;
       };
   });
+  function updateDuration(value: number) {
+    if (Number.isFinite(value) && value > 0) setDuration(value);
+    else if (!props.probeWav) setDuration(0);
+  }
   const loading = !props.failed && !props.src;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read a bounded header from T3 assets only; playback never waits for it.
   useEffect(() => {
@@ -164,12 +168,16 @@ function AudioChip(props: AudioPreviewProps) {
           }
           const element = audio.current;
           if (!element) return;
-          if (!element.paused) element.pause();
-          else
+          if (!element.paused) {
+            element.pause();
+          } else {
+            // A signed URL renewal must not interrupt play while metadata is still pending.
+            setLoadedSource(src);
             void element.play().catch((error: unknown) => {
               if (!(error instanceof DOMException && error.name === "AbortError"))
                 props.onError?.();
             });
+          }
         }}
       >
         <Icon aria-hidden />
@@ -212,15 +220,8 @@ function AudioChip(props: AudioPreviewProps) {
           preload="none"
           src={src}
           aria-label={props.name}
-          onLoadedMetadata={(event) => {
-            setLoadedSource(src);
-            const value = event.currentTarget.duration;
-            setDuration(Number.isFinite(value) ? value : 0);
-          }}
-          onDurationChange={(event) => {
-            const value = event.currentTarget.duration;
-            setDuration(Number.isFinite(value) ? value : 0);
-          }}
+          onLoadedMetadata={(event) => updateDuration(event.currentTarget.duration)}
+          onDurationChange={(event) => updateDuration(event.currentTarget.duration)}
           onTimeUpdate={(event) => setElapsed(event.currentTarget.currentTime)}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}

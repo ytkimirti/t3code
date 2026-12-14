@@ -22,7 +22,12 @@ export async function inlineWavDuration(src: string, signal: AbortSignal) {
     offset += 8;
     if (kind === "fmt ") {
       if (size < 16 || offset + 16 > view.byteLength) return null;
-      const format = view.getUint16(offset, true);
+      let format = view.getUint16(offset, true);
+      if (format === 0xfffe) {
+        // WAVE_FORMAT_EXTENSIBLE stores the format in the SubFormat GUID.
+        if (size < 40 || offset + 40 > view.byteLength) return null;
+        format = view.getUint32(offset + 24, true);
+      }
       if (format !== 1 && format !== 3) return null;
       byteRate = view.getUint32(offset + 8, true);
     } else if (kind === "data") {
