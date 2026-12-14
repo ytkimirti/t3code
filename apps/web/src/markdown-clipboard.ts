@@ -569,9 +569,11 @@ function serializeNode(node: Node, inTableCell = false): string {
     case "OL":
       return serializeList(element, true, inTableCell ? "table" : "markdown");
     case "BLOCKQUOTE":
-      return element.hasAttribute("data-copyable-quote")
-        ? verbatimBlock(quotePlainText(element))
-        : serializeBlockquote(element, inTableCell);
+      if (element.hasAttribute("data-copyable-quote")) {
+        const text = quotePlainText(element);
+        return text ? verbatimBlock(text) : "";
+      }
+      return serializeBlockquote(element, inTableCell);
     case "TABLE":
       return escapeTablePipes(serializeTable(element), inTableCell);
     case "DIV":
@@ -1244,9 +1246,11 @@ function quoteContent(node: Node): string {
   if (!isElement(node) || node.hasAttribute("hidden")) return "";
   const tag = node.tagName;
   const source = node.getAttribute("data-markdown-copy");
-  if (source !== null && node.matches(`${MATH_SELECTOR}, [data-markdown-mermaid]`)) {
-    return protectVerbatim(source.trim());
+  if (source !== null && node.hasAttribute("data-markdown-mermaid")) {
+    // MermaidDiagram stores serializeCodeBlockToMarkdown output, including its fences.
+    return verbatimBlock(source.replace(/^(`{3,})mermaid\n([\s\S]*)\n\1\s*$/, "$2"));
   }
+  if (source !== null && node.matches(MATH_SELECTOR)) return protectVerbatim(source.trim());
   // Even the invisible fallback waiting for syntax highlighting contains the full source.
   if (tag === "PRE") return verbatimBlock((node.textContent ?? "").replace(/\n$/, ""));
   if (node.hasAttribute("data-markdown-details-summary")) return `${node.textContent}\n`;
@@ -1255,6 +1259,7 @@ function quoteContent(node: Node): string {
   if (tag === "BR") return "\n";
   if (tag === "TABLE") return verbatimBlock(serializeTableElementToCsv(node, quotePlainText));
   if (isList(node)) return serializeList(node, tag === "OL", "plain");
+  if (tag === "BLOCKQUOTE") return verbatimBlock(quotePlainText(node));
   const text = quoteChildren(node);
   return text && HTML_CELL_BLOCK_TAGS.has(tag) ? `${text}\n\n` : text;
 }

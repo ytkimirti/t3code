@@ -888,10 +888,18 @@ describe("ChatMarkdown copy", () => {
 
   it("preserves nested list levels, table alt text and a single copy of diagram source", () => {
     const quote = document.createElement("blockquote");
-    quote.innerHTML = `<ul><li>Allow:<ul><li>Read</li><li>Write</li></ul></li><li>Deny</li></ul><table><tr><td>Active</td><td><img alt="Yes"></td></tr></table><div data-markdown-mermaid data-markdown-copy="graph LR"></div><pre hidden aria-hidden="true">graph LR</pre>`;
+    quote.innerHTML = `<ul><li>Allow:<ul><li>Read</li><li>Write</li></ul></li><li>Deny</li></ul><table><tr><td>Active</td><td><img alt="Yes"></td></tr></table><div data-markdown-mermaid data-markdown-copy="&#96;&#96;&#96;mermaid&#10;graph LR&#10;&#96;&#96;&#96;"></div><pre hidden aria-hidden="true">graph LR</pre>`;
     expect(quotePlainText(quote)).toBe(
       "- Allow:\n  - Read\n  - Write\n- Deny\n\nActive,Yes\n\ngraph LR",
     );
+  });
+
+  it("ignores an empty quote boundary and retains paragraphs inside a list quote", () => {
+    const container = document.createElement("div");
+    container.innerHTML = `<p>Intro</p><blockquote data-copyable-quote><p></p></blockquote>`;
+    expect(serializeRenderedMarkdownFragment(container)).toBe("Intro");
+    container.innerHTML = `<ul><li>A<blockquote><p>Hello</p><p>Goodbye</p></blockquote></li></ul>`;
+    expect(quotePlainText(container)).toBe("- A\n  Hello\n\n  Goodbye");
   });
 
   it("restores a quoted table selected in another window", () => {
