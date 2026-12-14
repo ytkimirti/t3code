@@ -1,0 +1,36 @@
+import { expect, it } from "vite-plus/test";
+import "~/index.css";
+import { render } from "../../../test/render";
+import { ComposerBanner } from "./ComposerBanner";
+import { ComposerSurface, composerMainSurfaceClassName } from "./ComposerSurface";
+
+it("covers the scrolling timeline without allocating composer backdrop filters", async () => {
+  await using screen = await render(
+    <>
+      <ComposerSurface.Shell>Plain</ComposerSurface.Shell>
+      <ComposerSurface.Shell contextRow>
+        <ComposerSurface.Host>With context</ComposerSurface.Host>
+        <ComposerSurface.ContextStrip>Context</ComposerSurface.ContextStrip>
+      </ComposerSurface.Shell>
+      <ComposerSurface.Shell>
+        <ComposerBanner.Surface>Notice</ComposerBanner.Surface>
+        <div data-slot="attached-card" className={composerMainSurfaceClassName()}>
+          Attached
+        </div>
+      </ComposerSurface.Shell>
+    </>,
+  );
+  for (const [selector, pseudo] of [
+    ['[data-slot="composer-shell"]', "::before"],
+    ['[data-slot="composer-host"]', "::before"],
+    ['[data-slot="composer-context-strip"]', null],
+    ["[data-composer-banner-surface]", "::before"],
+    ['[data-slot="attached-card"]', null],
+  ] as const) {
+    const surface = screen.container.querySelector(selector);
+    if (!surface) throw new Error(`Missing ${selector}`);
+    const style = getComputedStyle(surface, pseudo);
+    expect(style.backdropFilter, selector).toBe("none");
+    expect(style.backgroundColor, selector).not.toBe("rgba(0, 0, 0, 0)");
+  }
+});
