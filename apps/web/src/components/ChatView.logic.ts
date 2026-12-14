@@ -134,7 +134,7 @@ type ThreadProjection = EnvironmentThread["projection"];
 type ThreadStructureRow = ThreadStructure["visibleTurnItems"][number];
 
 export const LAST_INVOKED_SCRIPT_BY_PROJECT_KEY = "t3code:last-invoked-script-by-project";
-export const MAX_HIDDEN_MOUNTED_TERMINAL_THREADS = 10;
+export const MAX_HIDDEN_MOUNTED_TERMINAL_THREADS = 2;
 
 export const ENVIRONMENT_RECONNECT_WARNING_GRACE_MS = 2_000;
 
@@ -414,27 +414,11 @@ export type HeldThreadTimeline<T extends readonly unknown[]> = {
   entries: T;
 };
 
-const MAX_REMEMBERED_THREAD_TIMELINES = 16;
-
-let rememberedThreadTimelines = new Map<string, HeldThreadTimeline<readonly unknown[]>>();
-let rememberedThreadTimelineOrder: string[] = [];
-
-function rememberThreadTimelineEntries(held: HeldThreadTimeline<readonly unknown[]>): void {
-  if (held.threadKey === null) {
-    return;
-  }
-  rememberedThreadTimelines.set(held.threadKey, held);
-  rememberedThreadTimelineOrder = [
-    ...rememberedThreadTimelineOrder.filter((key) => key !== held.threadKey),
-    held.threadKey,
-  ];
-  while (rememberedThreadTimelineOrder.length > MAX_REMEMBERED_THREAD_TIMELINES) {
-    const evicted = rememberedThreadTimelineOrder.shift();
-    if (evicted !== undefined) {
-      rememberedThreadTimelines.delete(evicted);
-    }
-  }
-}
+// These are display shortcuts, not the underlying thread state. Keep the current
+// view even when a single long session exhausts the shared row budget.
+const MAX_REMEMBERED_THREAD_TIMELINES = 5;
+const MAX_REMEMBERED_TIMELINE_ROWS = 2_000;
+const rememberedThreadTimelines = new Map<string, readonly unknown[]>();
 
 export function rememberReadyThreadTimeline<T extends readonly unknown[]>(
   held: HeldThreadTimeline<T>,
@@ -442,7 +426,23 @@ export function rememberReadyThreadTimeline<T extends readonly unknown[]>(
   if (held.threadKey === null || held.entries.length === 0) {
     return;
   }
-  rememberThreadTimelineEntries(held);
+  rememberedThreadTimelines.delete(held.threadKey);
+  rememberedThreadTimelines.set(held.threadKey, held.entries);
+  let rows = 0;
+  for (const entries of rememberedThreadTimelines.values()) {
+    rows += entries.length;
+  }
+  for (const [key, entries] of rememberedThreadTimelines) {
+    if (
+      key === held.threadKey ||
+      (rememberedThreadTimelines.size <= MAX_REMEMBERED_THREAD_TIMELINES &&
+        rows <= MAX_REMEMBERED_TIMELINE_ROWS)
+    ) {
+      break;
+    }
+    rows -= entries.length;
+    rememberedThreadTimelines.delete(key);
+  }
 }
 
 export function peekRememberedThreadTimeline<T extends readonly unknown[]>(
@@ -451,12 +451,11 @@ export function peekRememberedThreadTimeline<T extends readonly unknown[]>(
   if (threadKey === null) {
     return null;
   }
-  return (rememberedThreadTimelines.get(threadKey)?.entries as T | undefined) ?? null;
+  return (rememberedThreadTimelines.get(threadKey) as T | undefined) ?? null;
 }
 
 export function resetHeldThreadTimeline(): void {
-  rememberedThreadTimelines = new Map();
-  rememberedThreadTimelineOrder = [];
+  rememberedThreadTimelines.clear();
 }
 
 export function resolveThreadSwitchTimeline<T extends readonly unknown[]>(input: {
