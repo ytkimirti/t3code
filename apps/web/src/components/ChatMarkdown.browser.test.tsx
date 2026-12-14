@@ -874,6 +874,30 @@ describe("ChatMarkdown inline code selection", () => {
 });
 
 describe("ChatMarkdown copy", () => {
+  it("retains lists, summary labels, alt text and block boundaries in quoted replies", () => {
+    const quote = document.createElement("blockquote");
+    quote.innerHTML = `Lead<p>Details</p><div>Answer: <img alt="Ok"> now.</div><div>Next</div>
+      <button data-markdown-details-summary>My label</button><ol start="3"><li>First</li><li>Second</li></ol>
+      <ul><li><input type="checkbox" checked> Done</li><li><input type="checkbox"> Pending</li></ul>`;
+    const text = quotePlainText(quote);
+    expect(text).toContain("Lead\n\nDetails\n\nAnswer: Ok now.\n\nNext");
+    expect(text).toContain("My label");
+    expect(text).toContain("3. First\n4. Second");
+    expect(text).toContain("- [x] Done\n- [ ] Pending");
+  });
+
+  it("restores a quoted table selected in another window", () => {
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    onTestFinished(() => frame.remove());
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML = `<blockquote data-copyable-quote><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table></blockquote>`;
+    const range = doc.createRange();
+    range.selectNodeContents(doc.querySelector("tbody")!);
+    const selection = doc.getSelection()!;
+    selection.addRange(range);
+    expect(chatMarkdownClipboardPayload(selection)?.text).toBe("A,B\n1,2");
+  });
+
   it("keeps file chips, math, table cells and indented code in quoted text", async () => {
     setup();
     settingsOverrides.mathRenderingEnabled = true;

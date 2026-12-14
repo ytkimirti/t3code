@@ -1051,11 +1051,6 @@ function sanitizedHtmlFrom(container: Element): string {
     plain.innerText = quotePlainText(quote);
     quote.replaceWith(plain);
   }
-  sanitizeClipboardContent(container);
-  return `<meta charset="utf-8">${container.innerHTML}`;
-}
-
-function sanitizeClipboardContent(container: Element): void {
   for (const diagram of container.querySelectorAll("[data-markdown-mermaid]")) {
     const source = diagram.getAttribute("data-markdown-copy");
     if (source !== null) diagram.replaceChildren(mermaidSourceHtml(source));
@@ -1075,20 +1070,26 @@ function sanitizeClipboardContent(container: Element): void {
     }
     node.remove();
   }
+  return `<meta charset="utf-8">${container.innerHTML}`;
 }
 
 const TABLE_CONTAINERS = new Set(["TABLE", "THEAD", "TBODY", "TFOOT", "TR"]);
 
+// A popout's selection belongs to a different window, with its own Element constructor.
+function isElement(node: Node | null | undefined): node is Element {
+  return node?.nodeType === Node.ELEMENT_NODE;
+}
+
 function isList(node: Node): node is HTMLOListElement | HTMLUListElement {
-  return node instanceof Element && (node.tagName === "OL" || node.tagName === "UL");
+  return isElement(node) && (node.tagName === "OL" || node.tagName === "UL");
 }
 
 function enclosingWrappers(node: Node): Element[] {
-  const ref = (node instanceof Element ? node : node.parentElement)?.closest("[data-footnote-ref]");
+  const ref = (isElement(node) ? node : node.parentElement)?.closest("[data-footnote-ref]");
   if (ref) return [ref];
   if (isList(node))
     return node.parentElement?.hasAttribute("data-footnotes") ? [node, node.parentElement] : [node];
-  if (!(node instanceof Element) || !TABLE_CONTAINERS.has(node.tagName)) return [];
+  if (!isElement(node) || !TABLE_CONTAINERS.has(node.tagName)) return [];
   const wrappers: Element[] = [];
   for (let current: Element | null = node; current; current = current.parentElement) {
     if (!TABLE_CONTAINERS.has(current.tagName)) return [];
@@ -1110,15 +1111,19 @@ function emptyListBoundary(
   side: "start" | "end",
 ): Element | null {
   const next = (node: Node) => (side === "start" ? node.nextSibling : node.previousSibling);
-  if (node instanceof Text && offset !== (side === "start" ? node.length : 0)) return null;
+  if (
+    node.nodeType === Node.TEXT_NODE &&
+    offset !== (side === "start" ? node.textContent?.length : 0)
+  )
+    return null;
 
   let boundary: Element | null = null;
   let remaining = node.childNodes[side === "start" ? offset : offset - 1] ?? null;
   while (node !== ancestor && node.parentNode) {
     for (let sibling = remaining; sibling; sibling = next(sibling)) {
-      if (sibling instanceof Text && !sibling.data.trim()) continue;
+      if (sibling.nodeType === Node.TEXT_NODE && !sibling.textContent?.trim()) continue;
       if (
-        sibling instanceof Element &&
+        isElement(sibling) &&
         isSkippedElement(sibling) &&
         !sibling.hasAttribute("data-markdown-copy") &&
         !sibling.hasAttribute("data-markdown-details")
@@ -1127,12 +1132,12 @@ function emptyListBoundary(
       }
       return boundary;
     }
-    if (node instanceof Element && node.tagName === "LI" && isList(node.parentNode)) {
+    if (isElement(node) && node.tagName === "LI" && isList(node.parentNode)) {
       boundary = node;
     } else if (boundary && isList(node)) {
       boundary = node;
     } else if (
-      node instanceof Element &&
+      isElement(node) &&
       ((node.tagName === "TD" || node.tagName === "TH") && node.parentElement?.tagName === "TR"
         ? hasTableContent(node)
         : TABLE_CONTAINERS.has(node.tagName) && (boundary !== null || hasTableContent(node)))
@@ -1180,9 +1185,9 @@ function cloneWithListMarkers(range: Range, container: Element): void {
   const rowPadding: Array<[Element, Element]> = [];
   for (const [depth, source] of chain.entries()) {
     clone = clone?.firstChild ?? null;
-    if (!(clone instanceof Element) || !(source instanceof Element)) continue;
+    if (!isElement(clone) || !isElement(source)) continue;
     const firstCopied = chain[depth + 1] ?? source.childNodes[range.startOffset];
-    if (source.tagName === "TR" && firstCopied instanceof Element) {
+    if (source.tagName === "TR" && isElement(firstCopied)) {
       rowPadding.push([clone, firstCopied]);
     }
     if (source.tagName === "LI" && clone.tagName === "LI") {
@@ -1217,24 +1222,55 @@ function cloneWithListMarkers(range: Range, container: Element): void {
   }
 }
 
+// Walk the rendered nodes rather than stripping `>` from source: a quote can contain
+// comparisons, nested quotes, file chips and literal code. No Markdown escaping here.
+function quoteContent(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) {
+    const text = node.textContent ?? "";
+    return node.previousSibling?.nodeName === "BR" ? text.replace(/^\n/, "") : text;
+  }
+  if (!isElement(node)) return "";
+  const tag = node.tagName;
+  const source = node.getAttribute("data-markdown-copy");
+  if (source !== null && node.matches(`${MATH_SELECTOR}, [data-markdown-mermaid]`)) {
+    return protectVerbatim(source.trim());
+  }
+  // Even the invisible fallback waiting for syntax highlighting contains the full source.
+  if (tag === "PRE") return verbatimBlock((node.textContent ?? "").replace(/\n$/, ""));
+  if (node.hasAttribute("data-markdown-details-summary")) return `${node.textContent}\n`;
+  if (isSkippedElement(node) && source === null) return "";
+  if (tag === "IMG") return node.getAttribute("alt") ?? "";
+  if (tag === "BR") return "\n";
+  if (tag === "TABLE") return verbatimBlock(serializeTableElementToCsv(node));
+  if (isList(node)) {
+    return (
+      numberedListItems(node)
+        .map(({ item, number }) => {
+          const checkbox = item.querySelector<HTMLInputElement>(LIST_ITEM_CHECKBOX);
+          const state = checkbox ? `[${checkbox.checked ? "x" : " "}] ` : "";
+          const bullet = tag === "OL" ? `${number}. ` : "- ";
+          return `${bullet}${state}${quoteChildren(item).trim()}`;
+        })
+        .join("\n") + "\n\n"
+    );
+  }
+  const text = quoteChildren(node);
+  return text && HTML_CELL_BLOCK_TAGS.has(tag) ? `${text}\n\n` : text;
+}
+
+function quoteChildren(parent: Element): string {
+  let text = "";
+  for (const child of parent.childNodes) {
+    const part = quoteContent(child);
+    if (part && text && !text.endsWith("\n") && HTML_CELL_BLOCK_TAGS.has(child.nodeName))
+      text += "\n\n";
+    text += part;
+  }
+  return text;
+}
+
 export function quotePlainText(quote: Element): string {
-  const content = quote.cloneNode(true) as Element;
-  // The pending highlighter hides its pre, but it already contains the full source.
-  for (const pre of content.querySelectorAll("pre")) pre.removeAttribute("aria-hidden");
-  sanitizeClipboardContent(content);
-  for (const pre of content.querySelectorAll("pre")) {
-    pre.replaceWith(verbatimBlock((pre.textContent ?? "").replace(/\n$/, "")));
-  }
-  for (const table of content.querySelectorAll("table")) {
-    table.replaceWith(verbatimBlock(serializeTableElementToCsv(table)));
-  }
-  for (const br of content.querySelectorAll("br")) {
-    if (!br.nextSibling?.textContent?.startsWith("\n")) br.replaceWith("\n");
-  }
-  for (const block of content.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, blockquote")) {
-    block.append(block.tagName === "LI" ? "\n" : "\n\n");
-  }
-  return tidyWhitespace(content.textContent ?? "");
+  return tidyWhitespace(quoteChildren(quote));
 }
 
 export function chatMarkdownClipboardPayload(
