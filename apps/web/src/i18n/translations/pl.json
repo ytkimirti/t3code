@@ -1,4 +1,7 @@
 {
+  "4d2642e0ee64e942": ["Kontekst Freehand: ", ["detail"]],
+  "730968c2cac763d3": "Ostatnie zmiany w tym widoku",
+  "18b3fed139c72331": "To dane wejściowe ostatniego wywołania modelu przez Freehand, nie suma dla całego czatu. Liczba tokenów może spaść, gdy Freehand skraca wyniki narzędzi lub streszcza starsze wiadomości.",
   "58340a699c9ec941": "Czat boczny",
   "80b5e637e4e2b99b": "Komentarze muszą być przypisane do wiersza w diffie.",
   "ee478f4526b4ca8f": "Wątek",

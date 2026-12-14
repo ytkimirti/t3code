@@ -1,4 +1,7 @@
 {
+  "4d2642e0ee64e942": ["Contexte de Freehand : ", ["detail"]],
+  "730968c2cac763d3": "Évolution dans cette vue",
+  "18b3fed139c72331": "Il s’agit de l’entrée du dernier appel de Freehand au modèle, pas du total de la conversation. Le nombre peut diminuer si Freehand raccourcit les résultats des outils ou résume les anciens messages.",
   "58340a699c9ec941": "Discussion annexe",
   "80b5e637e4e2b99b": "Les commentaires doivent être rattachés à une ligne du diff.",
   "ee478f4526b4ca8f": "Fil",

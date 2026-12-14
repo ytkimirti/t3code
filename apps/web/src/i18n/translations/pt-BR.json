@@ -1,4 +1,7 @@
 {
+  "4d2642e0ee64e942": ["Contexto do Freehand: ", ["detail"]],
+  "730968c2cac763d3": "Mudanças recentes nesta tela",
+  "18b3fed139c72331": "Esta é a entrada da última chamada do Freehand ao modelo, não o total da conversa. A contagem pode diminuir quando o Freehand encurta os resultados das ferramentas ou resume mensagens antigas.",
   "58340a699c9ec941": "Chat paralelo",
   "80b5e637e4e2b99b": "Os comentários devem estar vinculados a uma linha dentro do diff.",
   "ee478f4526b4ca8f": "Thread",

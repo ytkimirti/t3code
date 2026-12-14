@@ -1,4 +1,7 @@
 {
+  "4d2642e0ee64e942": ["Freehand context: ", ["detail"]],
+  "730968c2cac763d3": "Recent changes in this view",
+  "18b3fed139c72331": "This is the input to Freehand’s last model call, not the total for this chat. The count can drop when Freehand shortens tool results or summarizes older messages.",
   "58340a699c9ec941": "Side chat",
   "80b5e637e4e2b99b": "Comments must be anchored to a line within the diff.",
   "ee478f4526b4ca8f": "Thread",

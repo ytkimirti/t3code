@@ -4057,6 +4057,11 @@ export default function ChatView(props: ChatViewProps) {
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar && threadPanelAvailable ? threadPanelHeaderControl : null}
             <ChatHeader
+              freehandContext={
+                activeProviderThread?.providerInstanceId === "freehand"
+                  ? activeProviderThread
+                  : null
+              }
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}

@@ -1,6 +1,6 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderThreadId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const persisted = vi.hoisted(() => ({ title: "" }));
 const openMenu = vi.hoisted(() => vi.fn());
@@ -24,13 +24,18 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 import { render } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 
-function header(title: string) {
+function header(title: string, usedTokens?: number, id = "provider-thread") {
   return (
     <>
       <ChatHeader
         activeThreadEnvironmentId={EnvironmentId.make("environment")}
         activeThreadId={ThreadId.make("thread")}
         activeThreadTitle={title}
+        freehandContext={
+          usedTokens === undefined
+            ? null
+            : { id: ProviderThreadId.make(id), contextUsage: { usedTokens, maxTokens: 258400 } }
+        }
         isServerThread
         activeProject={null}
         parentThreadLink={null}
@@ -85,3 +90,22 @@ it.each(["blur", "Enter"] as const)(
     expect(persisted.title).toBe("My edited title");
   },
 );
+
+it("tracks falling context usage and resets the graph on a provider thread change", async () => {
+  await using screen = await render(header("Chat", 50000));
+  const meter = screen.getByRole("button", { name: /Freehand context/ });
+  await expect.element(meter).toHaveTextContent("50k");
+  await screen.rerender(header("Chat", 80000));
+  await meter.click();
+  const popup = page.getByRole("dialog");
+  await expect.element(popup.getByText("80,000 of 258,400 tokens")).toBeVisible();
+  await screen.rerender(header("Chat", 12000));
+  await expect.element(popup.getByText("50k → 12k")).toBeVisible();
+  await expect.element(meter).toHaveTextContent("12k");
+  await screen.rerender(header("Chat", 12000, "next"));
+  await meter.click();
+  await expect.element(popup.getByText("12,000 of 258,400 tokens")).toBeVisible();
+  await expect.element(popup.getByText("Recent changes in this view")).not.toBeInTheDocument();
+  await screen.rerender(header("Chat"));
+  await expect.element(meter).not.toBeInTheDocument();
+});

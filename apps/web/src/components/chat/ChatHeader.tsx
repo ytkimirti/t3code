@@ -1,6 +1,7 @@
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
+  type OrchestrationV2ProviderThread,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -55,8 +56,10 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ForkContextMeter } from "./ForkContextMeter";
 
 interface ChatHeaderProps {
+  freehandContext?: Pick<OrchestrationV2ProviderThread, "id" | "contextUsage"> | null;
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
@@ -83,6 +86,7 @@ function resolveRenameCommit(input: {
 }
 
 export const ChatHeader = memo(function ChatHeader({
+  freehandContext,
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
@@ -459,6 +463,13 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {freehandContext?.contextUsage?.maxTokens ? (
+        <ForkContextMeter
+          key={`${activeThreadEnvironmentId}:${activeThreadId}:${freehandContext.id}`}
+          used={freehandContext.contextUsage.usedTokens}
+          limit={freehandContext.contextUsage.maxTokens}
+        />
+      ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );
