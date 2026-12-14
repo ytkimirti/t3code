@@ -163,16 +163,16 @@ function serializeListItem(
   item: Element,
   ordered: boolean,
   index: number,
-  inTableCell: boolean,
+  format: "markdown" | "table" | "plain",
 ): string {
   const checkbox = item.querySelector<HTMLInputElement>(LIST_ITEM_CHECKBOX);
   const task = checkbox ? `[${checkbox.checked ? "x" : " "}] ` : "";
   const bullet = ordered ? `${index}. ` : "- ";
   const marker = `${bullet}${task}`;
-  let content = outsideCode(serializeChildren(item, inTableCell), (prose) =>
-    prose.replace(/\n{3,}/g, "\n\n"),
-  ).trim();
-  if (!inTableCell) content = escapeBlockStarts(content);
+  const body =
+    format === "plain" ? quoteChildren(item) : serializeChildren(item, format === "table");
+  let content = outsideCode(body, (prose) => prose.replace(/\n{3,}/g, "\n\n")).trim();
+  if (format === "markdown") content = escapeBlockStarts(content);
   if (!item.querySelector(":scope > p")) {
     content = outsideCode(content, (prose) => prose.replace(/\n{2,}/g, "\n"));
   }
@@ -198,7 +198,11 @@ function numberedListItems(list: Element): { item: Element; number: number }[] {
     });
 }
 
-function serializeList(list: Element, ordered: boolean, inTableCell: boolean): string {
+function serializeList(
+  list: Element,
+  ordered: boolean,
+  format: "markdown" | "table" | "plain",
+): string {
   const items = numberedListItems(list);
   if (items.length === 0) return "";
   // CommonMark markers stop at nine digits and only the first sets the numbering, so items
@@ -208,9 +212,9 @@ function serializeList(list: Element, ordered: boolean, inTableCell: boolean): s
     .map(({ item, number }, index) => {
       if (index === 0 || item.hasAttribute("value")) {
         cap = number <= 999_999_999 ? 999_999_999 : Infinity;
-        return serializeListItem(item, ordered, number, inTableCell);
+        return serializeListItem(item, ordered, number, format);
       }
-      return serializeListItem(item, ordered, Math.min(number, cap), inTableCell);
+      return serializeListItem(item, ordered, Math.min(number, cap), format);
     })
     .join("\n")}\n\n`;
 }
@@ -561,9 +565,9 @@ function serializeNode(node: Node, inTableCell = false): string {
       return alt && src ? `![${alt}](${src})` : "";
     }
     case "UL":
-      return serializeList(element, false, inTableCell);
+      return serializeList(element, false, inTableCell ? "table" : "markdown");
     case "OL":
-      return serializeList(element, true, inTableCell);
+      return serializeList(element, true, inTableCell ? "table" : "markdown");
     case "BLOCKQUOTE":
       return element.hasAttribute("data-copyable-quote")
         ? verbatimBlock(quotePlainText(element))
@@ -688,9 +692,9 @@ function csvCell(value: string): string {
   return /[",\n]/.test(normalized) ? `"${normalized.replaceAll('"', '""')}"` : normalized;
 }
 
-export function serializeTableElementToCsv(table: Element): string {
+export function serializeTableElementToCsv(table: Element, cellText = csvCellText): string {
   // Spanned slots stay as empty fields, so values after a span stay under their headers.
-  return tableGrid(table)
+  return tableGrid(table, cellText)
     .map((row) => Array.from(row, (slot) => csvCell(slot?.text ?? "")).join(","))
     .join("\n");
 }
@@ -720,7 +724,10 @@ function padToWidth(text: string, width: number, align: string): string {
 }
 
 /** Each rendered row's cells by column; a spanned slot repeats its cell with empty text. */
-function tableGrid(table: Element): Array<Array<{ text: string; cell: Element }>> {
+function tableGrid(
+  table: Element,
+  cellText = csvCellText,
+): Array<Array<{ text: string; cell: Element }>> {
   // Lay cells onto the grid the table renders, so values after a span stay under their headers.
   // As in the HTML table model, a row group bounds every rowspan and an empty row still takes a row.
   // Row groups in document order, with footers last as rendered; consecutive rows directly in
@@ -752,7 +759,7 @@ function tableGrid(table: Element): Array<Array<{ text: string; cell: Element }>
         if (cell.tagName !== "TH" && cell.tagName !== "TD") continue;
         gridRow.hasCells = true;
         while (gridRow.slots[column]) column++;
-        const text = csvCellText(cell).replace(/\s+/g, " ").trim();
+        const text = cellText(cell).replace(/\s+/g, " ").trim();
         const colSpan = Math.max(1, tableCellSpan(cell, "colSpan", "colspan"));
         const remaining = groupRows.length - offset;
         // rowspan="0" runs to the end of its row group.
@@ -1045,11 +1052,16 @@ function mathSourceElement(wrapper: Element): Element {
   return pre;
 }
 
+function plainTextElement(text: string): HTMLElement {
+  const plain = document.createElement("div");
+  plain.style.whiteSpace = "pre-wrap";
+  plain.textContent = text;
+  return plain;
+}
+
 function sanitizedHtmlFrom(container: Element): string {
   for (const quote of container.querySelectorAll(COPYABLE_QUOTE)) {
-    const plain = document.createElement("div");
-    plain.innerText = quotePlainText(quote);
-    quote.replaceWith(plain);
+    quote.replaceWith(plainTextElement(quotePlainText(quote)));
   }
   for (const diagram of container.querySelectorAll("[data-markdown-mermaid]")) {
     const source = diagram.getAttribute("data-markdown-copy");
@@ -1229,7 +1241,7 @@ function quoteContent(node: Node): string {
     const text = node.textContent ?? "";
     return node.previousSibling?.nodeName === "BR" ? text.replace(/^\n/, "") : text;
   }
-  if (!isElement(node)) return "";
+  if (!isElement(node) || node.hasAttribute("hidden")) return "";
   const tag = node.tagName;
   const source = node.getAttribute("data-markdown-copy");
   if (source !== null && node.matches(`${MATH_SELECTOR}, [data-markdown-mermaid]`)) {
@@ -1241,19 +1253,8 @@ function quoteContent(node: Node): string {
   if (isSkippedElement(node) && source === null) return "";
   if (tag === "IMG") return node.getAttribute("alt") ?? "";
   if (tag === "BR") return "\n";
-  if (tag === "TABLE") return verbatimBlock(serializeTableElementToCsv(node));
-  if (isList(node)) {
-    return (
-      numberedListItems(node)
-        .map(({ item, number }) => {
-          const checkbox = item.querySelector<HTMLInputElement>(LIST_ITEM_CHECKBOX);
-          const state = checkbox ? `[${checkbox.checked ? "x" : " "}] ` : "";
-          const bullet = tag === "OL" ? `${number}. ` : "- ";
-          return `${bullet}${state}${quoteChildren(item).trim()}`;
-        })
-        .join("\n") + "\n\n"
-    );
-  }
+  if (tag === "TABLE") return verbatimBlock(serializeTableElementToCsv(node, quotePlainText));
+  if (isList(node)) return serializeList(node, tag === "OL", "plain");
   const text = quoteChildren(node);
   return text && HTML_CELL_BLOCK_TAGS.has(tag) ? `${text}\n\n` : text;
 }
@@ -1322,7 +1323,7 @@ export function chatMarkdownClipboardPayload(
       const text = quotePlainText(container);
       if (!text) continue;
       texts.push(text);
-      container.innerText = text;
+      container.replaceChildren(plainTextElement(text));
       htmls.push(sanitizedHtmlFrom(container));
       continue;
     }

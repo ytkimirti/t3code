@@ -886,6 +886,14 @@ describe("ChatMarkdown copy", () => {
     expect(text).toContain("- [x] Done\n- [ ] Pending");
   });
 
+  it("preserves nested list levels, table alt text and a single copy of diagram source", () => {
+    const quote = document.createElement("blockquote");
+    quote.innerHTML = `<ul><li>Allow:<ul><li>Read</li><li>Write</li></ul></li><li>Deny</li></ul><table><tr><td>Active</td><td><img alt="Yes"></td></tr></table><div data-markdown-mermaid data-markdown-copy="graph LR"></div><pre hidden aria-hidden="true">graph LR</pre>`;
+    expect(quotePlainText(quote)).toBe(
+      "- Allow:\n  - Read\n  - Write\n- Deny\n\nActive,Yes\n\ngraph LR",
+    );
+  });
+
   it("restores a quoted table selected in another window", () => {
     const frame = document.body.appendChild(document.createElement("iframe"));
     onTestFinished(() => frame.remove());
@@ -924,6 +932,12 @@ describe("ChatMarkdown copy", () => {
     expect(text).toContain("x^2 + y^2 = z^2");
     expect(text).toContain("user,surname\nJohn,Smith");
     expect(text).toContain("    print(1)\n\n\n    print(2)");
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(quote);
+    const target = document.body.appendChild(document.createElement("div"));
+    onTestFinished(() => target.remove());
+    target.innerHTML = chatMarkdownClipboardPayload(selection)!.html;
+    expect(target.innerText).toContain("    print(1)\n\n\n    print(2)");
   });
 
   it("copies a suggested reply as plain text with paragraphs and a signature", async () => {
