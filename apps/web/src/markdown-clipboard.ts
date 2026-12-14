@@ -80,7 +80,7 @@ export function serializeCodeBlockToMarkdown(source: string, language: string | 
   return `${fence}${language ?? ""}\n${code}\n${fence}\n\n`;
 }
 
-// Brackets copied code so tidyMarkdown leaves its whitespace alone. Code is
+// Brackets copied code so tidyWhitespace leaves its whitespace alone. Code is
 // copied as shown, without fences; DOM text from rendered markdown carries no NUL.
 const CODE_BOUNDARY = "\u0000";
 // An empty code part before a marker the serializer writes keeps escapeBlockStarts off it.
@@ -641,10 +641,10 @@ function soleCodeBlock(container: Node): Element | null {
   return scan.other ? null : scan.pre;
 }
 
-function tidyMarkdown(markdown: string): string {
+function tidyWhitespace(text: string): string {
   // Odd parts are code, kept verbatim, so a selection that starts or ends inside
   // code keeps that code's leading and trailing whitespace.
-  const parts = escapeBlockStarts(markdown).split(CODE_BOUNDARY);
+  const parts = text.split(CODE_BOUNDARY);
   const last = parts.length - 1;
   return parts
     .map((part, index) => {
@@ -660,7 +660,7 @@ function tidyMarkdown(markdown: string): string {
 export function serializeRenderedMarkdownFragment(container: Node): string {
   const codeBlock = soleCodeBlock(container);
   if (codeBlock) return (codeBlock.textContent ?? "").replace(/\n$/, "");
-  return tidyMarkdown(serializeChildren(container));
+  return tidyWhitespace(escapeBlockStarts(serializeChildren(container)));
 }
 
 export function serializeTableElementToMarkdown(table: Element): string {
@@ -1051,6 +1051,11 @@ function sanitizedHtmlFrom(container: Element): string {
     plain.innerText = quotePlainText(quote);
     quote.replaceWith(plain);
   }
+  sanitizeClipboardContent(container);
+  return `<meta charset="utf-8">${container.innerHTML}`;
+}
+
+function sanitizeClipboardContent(container: Element): void {
   for (const diagram of container.querySelectorAll("[data-markdown-mermaid]")) {
     const source = diagram.getAttribute("data-markdown-copy");
     if (source !== null) diagram.replaceChildren(mermaidSourceHtml(source));
@@ -1070,7 +1075,6 @@ function sanitizedHtmlFrom(container: Element): string {
     }
     node.remove();
   }
-  return `<meta charset="utf-8">${container.innerHTML}`;
 }
 
 const TABLE_CONTAINERS = new Set(["TABLE", "THEAD", "TBODY", "TFOOT", "TR"]);
@@ -1215,12 +1219,22 @@ function cloneWithListMarkers(range: Range, container: Element): void {
 
 export function quotePlainText(quote: Element): string {
   const content = quote.cloneNode(true) as Element;
-  for (const control of content.querySelectorAll(SANITIZED_HTML_SELECTOR)) control.remove();
+  // The pending highlighter hides its pre, but it already contains the full source.
+  for (const pre of content.querySelectorAll("pre")) pre.removeAttribute("aria-hidden");
+  sanitizeClipboardContent(content);
+  for (const pre of content.querySelectorAll("pre")) {
+    pre.replaceWith(verbatimBlock((pre.textContent ?? "").replace(/\n$/, "")));
+  }
+  for (const table of content.querySelectorAll("table")) {
+    table.replaceWith(verbatimBlock(serializeTableElementToCsv(table)));
+  }
   for (const br of content.querySelectorAll("br")) {
     if (!br.nextSibling?.textContent?.startsWith("\n")) br.replaceWith("\n");
   }
-  for (const paragraph of content.querySelectorAll("p")) paragraph.append("\n\n");
-  return (content.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
+  for (const block of content.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, blockquote")) {
+    block.append(block.tagName === "LI" ? "\n" : "\n\n");
+  }
+  return tidyWhitespace(content.textContent ?? "");
 }
 
 export function chatMarkdownClipboardPayload(

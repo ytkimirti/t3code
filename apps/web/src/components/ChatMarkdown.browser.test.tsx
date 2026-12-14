@@ -191,6 +191,7 @@ import ChatMarkdown from "./ChatMarkdown";
 import { ChunkedMarkdown } from "./files/ChunkedMarkdown";
 import {
   chatMarkdownClipboardPayload,
+  quotePlainText,
   serializeRenderedMarkdownFragment,
 } from "../markdown-clipboard";
 import { readAloudController } from "../speech/readAloud";
@@ -873,6 +874,34 @@ describe("ChatMarkdown inline code selection", () => {
 });
 
 describe("ChatMarkdown copy", () => {
+  it("keeps file chips, math, table cells and indented code in quoted text", async () => {
+    setup();
+    settingsOverrides.mathRenderingEnabled = true;
+    await using screen = await renderText(
+      [
+        "> See `src/main.ts` and $x^2 + y^2 = z^2$.",
+        ">",
+        "> | user | surname |",
+        "> | --- | --- |",
+        "> | John | Smith |",
+        ">",
+        "> ```python",
+        ">     print(1)",
+        ">",
+        ">",
+        ">     print(2)",
+        "> ```",
+      ].join("\n"),
+      { copyableQuotes: true, cwd: "/repo" },
+    );
+    const quote = screen.container.querySelector("blockquote")!;
+    const text = quotePlainText(quote);
+    expect(text).toContain("main.ts");
+    expect(text).toContain("x^2 + y^2 = z^2");
+    expect(text).toContain("user,surname\nJohn,Smith");
+    expect(text).toContain("    print(1)\n\n\n    print(2)");
+  });
+
   it("copies a suggested reply as plain text with paragraphs and a signature", async () => {
     setup();
     await using screen = await renderText(
