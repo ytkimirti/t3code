@@ -504,6 +504,41 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
   );
 });
 
+it("offers only Cite on selected text and puts the passage in the composer", async () => {
+  const thread = threadWithHistory("cite-only", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const answer = page.getByText(`Answer 0 for ${thread.id}.`).first();
+  await userEvent.click(answer);
+  const text = answer.element().firstChild!;
+  document.getSelection()!.setBaseAndExtent(text, 7, text, 12);
+  const toolbar = page.getByRole("toolbar", { name: "Selection actions" });
+  await expect.element(toolbar.getByRole("button")).toHaveLength(1);
+  await toolbar.getByRole("button", { name: "Cite selection in composer" }).click();
+  await expect.element(toolbar).not.toBeInTheDocument();
+  await expect.element(page.getByLabelText("Comment on selected text")).toHaveFocus();
+  await insertText("explain this");
+  await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  await vi.waitFor(() => {
+    const sent = dispatchedCommands().filter((command) => command.type === "message.dispatch");
+    expect(sent).toHaveLength(1);
+    expect(collectAssistantCitations(sent[0]!.text)).toMatchObject([
+      { citation: { text: "0 for" } },
+    ]);
+  });
+});
+
 it("keeps replies to several passages of one answer in a single message", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("multi-reply", 2);
@@ -525,7 +560,7 @@ it("keeps replies to several passages of one answer in a single message", async 
     await userEvent.click(answer);
     const text = answer.element().firstChild!;
     document.getSelection()!.setBaseAndExtent(text, start, text, end);
-    await page.getByRole("button", { name: "Reply", exact: true }).first().click();
+    await page.getByRole("button", { name: "Reply to this response" }).nth(turn).click();
     if (comment) await insertText(comment);
   };
   await reply(0, 0, 6, "first point");
@@ -637,7 +672,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   const text = answer.firstChild!;
   const selection = document.getSelection()!;
   selection.setBaseAndExtent(text, 7, text, 12);
-  await page.getByRole("button", { name: "Reply", exact: true }).first().click();
+  await page.getByRole("button", { name: "Reply to this response" }).first().click();
   await userEvent.click(editor);
   await insertText("/side ");
   await userEvent.keyboard("{Enter}");

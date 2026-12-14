@@ -1,5 +1,3 @@
-import { readResponseSubagents } from "../../state/entities";
-import { responseContextRecord } from "~/lib/composerContextRecords";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
@@ -268,7 +266,6 @@ interface MessagesTimelineProps {
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
-  onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
@@ -410,7 +407,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   citationHistory = CITED_HISTORY_LOADING,
   onCiteAssistantText,
   getShortcutContext,
-  onAskAssistantTextInSideChat,
   onReplyToResponse,
   isWorking,
   syncing = false,
@@ -1757,36 +1753,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.
             data-thread-find-highlights={findActive ? "" : undefined}
           >
-            {(onReplyToResponse ||
-              onCiteAssistantText ||
-              onAskAssistantTextInSideChat ||
-              readFromHere) &&
-            citationThreadRef ? (
+            {(onCiteAssistantText || readFromHere) && citationThreadRef ? (
               <AssistantSelectionToolbar
                 viewport={timelineViewportElement}
                 threadRef={citationThreadRef}
-                replyFor={(id) => {
-                  if (!onReplyToResponse) return;
-                  const row = rows.find(
-                    (entry) => entry.kind === "message" && entry.message.id === id,
-                  );
-                  if (row?.kind !== "message" || row.message.streaming || !row.projectedItem)
-                    return;
-                  const itemId = row.projectedItem.sourceItemId;
-                  return (citation) =>
-                    onReplyToResponse(
-                      responseContextRecord({
-                        citation,
-                        itemId,
-                        subagents: readResponseSubagents(citation, itemId),
-                      }),
-                    );
-                }}
                 {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
                 {...(getShortcutContext ? { getShortcutContext } : {})}
-                {...(onAskAssistantTextInSideChat
-                  ? { onAskInSideChat: onAskAssistantTextInSideChat }
-                  : {})}
                 {...(readFromHere ? { readFromHere } : {})}
               />
             ) : null}
