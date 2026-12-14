@@ -2,7 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 import type { App, IpcMain, WebContents } from "electron";
 import { trackForkActivity } from "./forkActivity.ts";
 
-it("timestamps T3 input, including unfocused scrolling and voice, without logging input data", () => {
+it("ignores focus and scrolling and keeps input separate from capture heartbeats", () => {
   const listeners = new Map<string, (...args: unknown[]) => void>();
   const emitter = {
     on: (key: string, handler: (...args: unknown[]) => void) => listeners.set(key, handler),
@@ -12,16 +12,22 @@ it("timestamps T3 input, including unfocused scrolling and voice, without loggin
   trackForkActivity(emitter as unknown as App, emitter as unknown as IpcMain, () => now, write);
   const contents = { ...emitter, isFocused: () => false } as unknown as WebContents;
   listeners.get("web-contents-created")!({}, contents);
-  listeners.get("browser-window-focus")!();
   now = 120_900;
+  listeners.get("browser-window-focus")?.();
   listeners.get("input-event")!({}, { type: "mouseMove" });
-  expect(write.mock.calls).toEqual([[2]]);
   listeners.get("input-event")!({}, { type: "mouseWheel" });
-  now = 240_990;
+  expect(write.mock.calls).toEqual([[2, 0]]);
   listeners.get("before-input-event")!({}, { key: "s" });
-  now += 1_000;
+  listeners.get("before-input-event")!({}, { key: "s" });
   listeners.get("fork:activity")!();
-  expect(write.mock.calls).toEqual([[2], [121], [241], [242]]);
+  now += 1_000;
+  listeners.get("input-event")!({}, { type: "mouseDown" });
+  expect(write.mock.calls).toEqual([
+    [2, 0],
+    [2, 121],
+    [121, 121],
+    [121, 122],
+  ]);
 });
 
 it("waits through native file selection and releases on dismissal or window close", () => {
@@ -38,7 +44,7 @@ it("waits through native file selection and releases on dismissal or window clos
       listeners.get("sheet-begin")!();
       write.mockClear();
       vi.advanceTimersByTime(180_000);
-      expect(write).toHaveBeenLastCalledWith(181);
+      expect(write).toHaveBeenLastCalledWith(181, 0);
       listeners.get(event)!();
       write.mockClear();
       vi.advanceTimersByTime(180_000);

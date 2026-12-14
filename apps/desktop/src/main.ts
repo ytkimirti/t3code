@@ -299,8 +299,15 @@ const layerDesktopRuntime = layerDesktopClerk.pipe(
       };
       Electron.app.on("before-quit", () => flush(true));
       const file = `${environment.homeDirectory}/.local/state/t3-mac-activity`;
-      trackForkActivity(Electron.app, Electron.ipcMain, Date.now, (time) => {
-        NodeFS.writeFile(file, `${process.pid} ${time}\n`, { mode: 0o600 }, () => {});
+      trackForkActivity(Electron.app, Electron.ipcMain, Date.now, (protectedAt, inputAt) => {
+        // Publish both timestamps together, even for input during a capture heartbeat.
+        try {
+          const next = `${file}.${process.pid}`;
+          NodeFS.writeFileSync(next, `${process.pid} ${protectedAt} ${inputAt}\n`, { mode: 0o600 });
+          NodeFS.renameSync(next, file);
+        } catch {
+          // Activity reporting must not prevent startup or input.
+        }
       });
     }
     return layerDesktopApplicationRuntime.pipe(
