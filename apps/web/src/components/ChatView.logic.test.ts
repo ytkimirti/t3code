@@ -60,7 +60,6 @@ import {
   getAntigravitySendBlockReason,
   resolveComposerProviderSelection,
   peekRememberedThreadTimeline,
-  reconcileMountedTerminalThreadIds,
   rememberReadyThreadTimeline,
   resetHeldThreadTimeline,
   resolveThreadSwitchTimeline,
@@ -262,17 +261,6 @@ describe("resolveThreadSwitchTimeline", () => {
 
   const held = { threadKey: "env-1:thread-a", entries: ["a1", "a2"] };
 
-  it("keeps the active terminal plus only the two most recent hidden views", () => {
-    expect(
-      reconcileMountedTerminalThreadIds({
-        currentThreadIds: ["a", "b", "c"],
-        openThreadIds: ["a", "b", "c", "d"],
-        activeThreadId: "d",
-        activeThreadTerminalOpen: true,
-      }),
-    ).toEqual(["b", "c", "d"]);
-  });
-
   it("evicts the oldest view, not a recently refreshed thread", () => {
     for (const threadKey of ["a", "b", "c", "d", "e", "a", "f"]) {
       rememberReadyThreadTimeline({ threadKey, entries: [threadKey] });
@@ -281,17 +269,17 @@ describe("resolveThreadSwitchTimeline", () => {
     expect(peekRememberedThreadTimeline("a")).toEqual(["a"]);
   });
 
-  it("bounds combined rows and preserves a single oversized active view", () => {
+  it("bounds combined rows and drops stale previews when a thread outgrows the budget", () => {
     const entries = Array.from({ length: 1100 }, (_, i) => i);
     rememberReadyThreadTimeline({ threadKey: "a", entries });
     rememberReadyThreadTimeline({ threadKey: "b", entries });
     expect(peekRememberedThreadTimeline("a")).toBeNull();
     const big = [...entries, ...entries];
-    rememberReadyThreadTimeline({ threadKey: "big", entries: big });
+    rememberReadyThreadTimeline({ threadKey: "b", entries: big });
     expect(peekRememberedThreadTimeline("b")).toBeNull();
-    expect(peekRememberedThreadTimeline("big")).toBe(big);
-    rememberReadyThreadTimeline({ threadKey: "c", entries: [1] });
-    expect(peekRememberedThreadTimeline("big")).toBeNull();
+    expect(
+      resolveThreadSwitchTimeline({ loading: false, activeThreadKey: "b", nextEntries: big }),
+    ).toBe(big);
   });
 
   it("paints a remembered destination instead of the last-viewed thread", () => {

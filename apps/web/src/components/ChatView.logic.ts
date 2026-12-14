@@ -134,7 +134,7 @@ type ThreadProjection = EnvironmentThread["projection"];
 type ThreadStructureRow = ThreadStructure["visibleTurnItems"][number];
 
 export const LAST_INVOKED_SCRIPT_BY_PROJECT_KEY = "t3code:last-invoked-script-by-project";
-export const MAX_HIDDEN_MOUNTED_TERMINAL_THREADS = 2;
+export const MAX_HIDDEN_MOUNTED_TERMINAL_THREADS = 10;
 
 export const ENVIRONMENT_RECONNECT_WARNING_GRACE_MS = 2_000;
 
@@ -414,8 +414,7 @@ export type HeldThreadTimeline<T extends readonly unknown[]> = {
   entries: T;
 };
 
-// These are display shortcuts, not the underlying thread state. Keep the current
-// view even when a single long session exhausts the shared row budget.
+// Only switch previews are cached. The active timeline is rendered independently.
 const MAX_REMEMBERED_THREAD_TIMELINES = 5;
 const MAX_REMEMBERED_TIMELINE_ROWS = 2_000;
 const rememberedThreadTimelines = new Map<string, readonly unknown[]>();
@@ -427,6 +426,7 @@ export function rememberReadyThreadTimeline<T extends readonly unknown[]>(
     return;
   }
   rememberedThreadTimelines.delete(held.threadKey);
+  if (held.entries.length > MAX_REMEMBERED_TIMELINE_ROWS) return;
   rememberedThreadTimelines.set(held.threadKey, held.entries);
   let rows = 0;
   for (const entries of rememberedThreadTimelines.values()) {
@@ -434,9 +434,8 @@ export function rememberReadyThreadTimeline<T extends readonly unknown[]>(
   }
   for (const [key, entries] of rememberedThreadTimelines) {
     if (
-      key === held.threadKey ||
-      (rememberedThreadTimelines.size <= MAX_REMEMBERED_THREAD_TIMELINES &&
-        rows <= MAX_REMEMBERED_TIMELINE_ROWS)
+      rememberedThreadTimelines.size <= MAX_REMEMBERED_THREAD_TIMELINES &&
+      rows <= MAX_REMEMBERED_TIMELINE_ROWS
     ) {
       break;
     }
