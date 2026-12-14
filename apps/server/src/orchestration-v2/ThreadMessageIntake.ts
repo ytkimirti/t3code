@@ -1,6 +1,6 @@
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
-import { forkSlackSendHasAttachments } from "./Adapters/forkSlackSend.ts";
+import { forkSlackSendHasAttachments } from "@t3tools/provider-core/server/forkSlackSend";
 import {
   AuthProvidersManageScope,
   type ChatAttachment,

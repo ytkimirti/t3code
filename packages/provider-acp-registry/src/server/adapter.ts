@@ -1,3 +1,4 @@
+import { openSlackCli, registerSlackCli } from "./forkSlackCli.ts";
 import { extractClaudeSubagentUpdate, isClaudeProvisionalSubagentTool } from "./claudeAcp.ts";
 import {
   normalizeDevinSessionUpdate,
@@ -135,6 +136,9 @@ export function acpRegistryPromptFailure(agentId: string, cause: unknown) {
   });
 }
 
+const isFreehand = (options: AcpRegistryAdapterV2Options) =>
+  options.settings.source === "local" && options.instanceId === "freehand";
+
 function makeAcpRegistryRuntime(
   options: AcpRegistryAdapterV2Options,
   catalog: AcpRegistrySupport.AcpRegistryCatalog["Service"],
@@ -159,6 +163,19 @@ function makeAcpRegistryRuntime(
               }),
           ),
         );
+      // Fork: pass only a private socket path to the agent. The runtime scope
+      // closes it on shutdown, including when a replacement runtime takes over.
+      const acknowledge = input.onOutgoingResponse;
+      const slack =
+        isFreehand(options) && processEnvironment?.T3CODE_THREAD_ID && acknowledge
+          ? yield* Effect.acquireRelease(
+              Effect.tryPromise({
+                try: () => openSlackCli(acknowledge),
+                catch: () => "Slack CLI socket unavailable",
+              }).pipe(Effect.catch((reason) => Effect.as(Effect.logWarning(reason), undefined))),
+              (cli) => Effect.sync(() => cli?.close()),
+            )
+          : undefined;
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
           ...runtimeInput,
@@ -167,7 +184,11 @@ function makeAcpRegistryRuntime(
               ? resolved.spawn
               : {
                   ...resolved.spawn,
-                  env: { ...resolved.spawn.env, ...processEnvironment },
+                  env: {
+                    ...resolved.spawn.env,
+                    ...processEnvironment,
+                    ...(slack ? { T3_SLACK_SOCKET: slack.path } : {}),
+                  },
                 },
           ...(options.settings.authMethodId ? { authMethodId: options.settings.authMethodId } : {}),
           customModels: readCustomModelEntries(options.settings.customModels).map(
@@ -175,9 +196,11 @@ function makeAcpRegistryRuntime(
           ),
         }),
       );
-      return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
+      const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
         Effect.provide(context),
       );
+      slack?.attach(runtime);
+      return runtime;
     });
 }
 
@@ -302,6 +325,9 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
                 ),
             ),
         }),
+    ...(isFreehand(options)
+      ? { registerExtensions: (context) => Effect.sync(() => registerSlackCli(context)) }
+      : {}),
     ...(isVibe ? { registerExtensions: registerMistralVibeAcpExtensions } : {}),
     // Both take effect only when the agent negotiates ACP v2.
     followAgentWorkState: true,

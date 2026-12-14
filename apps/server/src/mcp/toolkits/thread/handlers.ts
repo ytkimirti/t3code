@@ -35,7 +35,7 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as SnoozeWakeScripts from "../../../orchestration-v2/SnoozeWakeScripts.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
-import { isForkSlackSendQuestionSet } from "../../../orchestration-v2/Adapters/forkSlackSend.ts";
+import { isForkSlackSendQuestionSet } from "@t3tools/provider-core/server/forkSlackSend";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
 

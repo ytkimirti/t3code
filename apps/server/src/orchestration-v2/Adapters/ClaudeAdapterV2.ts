@@ -3,7 +3,7 @@ import {
   forkSlackSendDecision,
   forkSlackSendQuestion,
   readForkSlackCardFile,
-} from "./forkSlackSend.ts";
+} from "@t3tools/provider-core/server/forkSlackSend";
 import {
   compactDynamicToolOutput,
   mcpToolResultOutput,
