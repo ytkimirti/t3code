@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // A client only. The T3 session owns both the approval and the Slack connection.
 import * as NodeNet from "node:net";
-import * as NodeUtil from "node:util";
 import * as NodeFS from "node:fs";
 
 const usage = `Usage:
@@ -14,38 +13,31 @@ Send and reactions wait for your approval in T3 Code. Only mark-read acts immedi
 Use a Slack channel or DM ID and a message timestamp like 1234567890.123456.`;
 
 function parse() {
-  const args = process.argv.slice(2);
-  // Reactions have only positional arguments, including Slack's -1 emoji.
-  const {
-    positionals: [action, channel_id, timestamp, emoji, ...extra],
-    values,
-  } = NodeUtil.parseArgs({
-    args: ["react", "unreact"].includes(args[0]) ? ["--", ...args] : args,
-    allowPositionals: true,
-    options: { thread: { type: "string" }, text: { type: "string" }, stdin: { type: "boolean" } },
-  });
+  const [action, channel_id, ...args] = process.argv.slice(2);
   const ts = /^\d+\.\d+$/;
-  if (
-    !channel_id ||
-    !/^[CDG][A-Z0-9]+$/.test(channel_id) ||
-    extra.length ||
-    (timestamp !== undefined && !ts.test(timestamp))
-  )
-    return;
-  if (action === "send") {
-    if (
-      timestamp !== undefined ||
-      (values.thread !== undefined && !ts.test(values.thread)) ||
-      (values.text !== undefined) === !!values.stdin
-    )
-      return;
-    const text = values.stdin ? NodeFS.readFileSync(0, "utf8") : values.text;
-    if (text.trim()) return { action, channel_id, text, thread_ts: values.thread };
-  } else if (!Object.keys(values).length) {
-    if (action === "mark-read" && emoji === undefined) return { action, channel_id, ts: timestamp };
-    if ((action === "react" || action === "unreact") && emoji && !emoji.startsWith("--"))
-      return { action, channel_id, timestamp, emoji: emoji.replace(/^:|:$/g, "") };
+  if (!channel_id || !/^[CDG][A-Z0-9]+$/.test(channel_id)) return;
+  if (action === "mark-read" && (args.length === 0 || (args.length === 1 && ts.test(args[0]))))
+    return { action, channel_id, ts: args[0] };
+  if ((action === "react" || action === "unreact") && args.length === 2 && ts.test(args[0])) {
+    const emoji = args[1].replace(/^:|:$/g, "");
+    if (emoji && !emoji.startsWith("--")) return { action, channel_id, timestamp: args[0], emoji };
   }
+  if (action !== "send") return;
+  // Consume each flag's value literally: drafts can start with bullets or look like flags.
+  let thread_ts, draft;
+  while (args.length) {
+    const flag = args.shift();
+    if (flag === "--stdin" && draft === undefined) draft = null;
+    else if (flag === "--text" && draft === undefined && args.length) draft = args.shift();
+    else if (flag.startsWith("--text=") && draft === undefined) draft = flag.slice(7);
+    else if (flag === "--thread" && thread_ts === undefined && ts.test(args[0]))
+      thread_ts = args.shift();
+    else if (flag.startsWith("--thread=") && thread_ts === undefined && ts.test(flag.slice(9)))
+      thread_ts = flag.slice(9);
+    else return;
+  }
+  const text = draft === null ? NodeFS.readFileSync(0, "utf8") : draft;
+  if (text?.trim()) return { action, channel_id, text, thread_ts };
 }
 
 async function main() {

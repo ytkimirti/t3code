@@ -52,6 +52,10 @@ describe("Freehand Slack CLI", () => {
       await expect(run("send", "D123", "--text", "draft", "--yes")).rejects.toThrow();
       await expect(run("send", "D123", "--text", " ")).rejects.toThrow();
       expect(fake.post).toHaveBeenCalledOnce();
+      const bullets = "- first bullet\n- second bullet";
+      await run("send", "C123", "--text", bullets);
+      expect(requestUserInput.mock.calls.at(-1)?.[0].questions[0]?.initialAnswer).toBe(bullets);
+      await expect(run("send", "C123", "--text", "a", "--text", "b")).rejects.toThrow();
       requestUserInput.mockImplementationOnce(ask("React"));
       await run("react", "C1", "1.2", "-1");
       expect(fake.post).toHaveBeenLastCalledWith("reactions_add", {
