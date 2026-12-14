@@ -1,22 +1,28 @@
 import type { App, IpcMain } from "electron";
 
-// The Mac updater reads only the process id and time. Coalesce bursts (especially
-// pointer motion) and round up so the updater never counts a partial second as idle.
+// Keep capture and input times separate: typing must not cancel a recording guard.
+// Round up and coalesce each signal to one write per second.
 export function trackForkActivity(
   app: App,
   ipc: IpcMain,
   now: () => number,
-  write: (time: number) => void,
+  write: (protectedAt: number, inputAt: number) => void,
 ) {
-  let last = -1;
+  let protectedAt = 0;
+  let inputAt = 0;
   const mark = () => {
-    const second = Math.floor(now() / 1000);
-    if (second === last) return;
-    last = second;
-    write(second + 1);
+    const time = Math.floor(now() / 1000) + 1;
+    if (time === protectedAt) return;
+    protectedAt = time;
+    write(protectedAt, inputAt);
+  };
+  const input = () => {
+    const time = Math.floor(now() / 1000) + 1;
+    if (time === inputAt) return;
+    inputAt = time;
+    write(protectedAt, inputAt);
   };
   mark();
-  app.on("browser-window-focus", mark);
   // Native macOS file and folder sheets receive input outside the web contents.
   app.on("browser-window-created", (_, window) => {
     let sheet: ReturnType<typeof setInterval> | undefined;
@@ -35,11 +41,10 @@ export function trackForkActivity(
     window.once("closed", end);
   });
   app.on("web-contents-created", (_, contents) => {
-    contents.on("input-event", (_, input) => {
-      if (input.type === "mouseMove" && !contents.isFocused()) return;
-      if (input.type !== "mouseEnter" && input.type !== "mouseLeave") mark();
+    contents.on("input-event", (_, event) => {
+      if (event.type === "mouseDown" || event.type === "mouseUp") input();
     });
-    contents.on("before-input-event", mark);
+    contents.on("before-input-event", input);
   });
   ipc.on("fork:activity", mark);
 }
