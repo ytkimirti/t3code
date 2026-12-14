@@ -401,6 +401,25 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* The timeline scrolls behind the composer. Use solid theme colors rather than
+   a live backdrop filter, including for themes with translucent surfaces. */
+[data-slot="composer-shell"] {
+  --composer-fill-color: var(--chat-composer-glass-surface);
+}
+[data-composer-banner-surface] {
+  --composer-fill-color: var(--chat-composer-attached-surface);
+}
+[data-slot="composer-context-strip"] {
+  --composer-fill-color: var(--background);
+}
+
+@utility composer-fill {
+  background-color: var(--composer-fill-color);
+  @supports (color: oklch(from white l c h / 1)) {
+    background-color: oklch(from var(--composer-fill-color) l c h / 1);
+  }
+}
+
 @utility surface-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));

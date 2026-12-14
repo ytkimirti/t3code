@@ -54,7 +54,6 @@ function Surface({
       data-variant={variant}
       className={cn(
         surfaceColors,
-        "[--composer-banner-fill:oklch(from_var(--chat-composer-attached-surface)_l_c_h/1)]",
         "relative isolate border-0 bg-transparent shadow-none [--chat-composer-attached-tint:transparent]",
         variantColors[variant],
         detached
@@ -62,7 +61,7 @@ function Surface({
           : // Bleed the mask 1px past the seam to cover Chromium's fractional-pixel backdrop loss.
             "[--chat-composer-attachment-overlap:calc(1rem+1px)] before:rounded-t-2xl before:mask-t-from-transparent before:mask-t-from-4 before:mask-t-to-black before:mask-t-to-4",
         "before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:border before:border-(--chat-composer-attached-outline)",
-        "before:bg-(--composer-banner-fill) before:bg-linear-to-b before:from-(--chat-composer-attached-tint) before:to-(--chat-composer-attached-tint)",
+        "before:composer-fill before:bg-linear-to-b before:from-(--chat-composer-attached-tint) before:to-(--chat-composer-attached-tint)",
         "before:shadow-composer dark:before:shadow-composer-dark",
         !detached && "dark:before:bg-composer-seam-above",
         className,
