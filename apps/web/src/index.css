@@ -233,7 +233,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       transparent 0 var(--chat-composer-attachment-overlap),
       var(--chat-composer-attached-seam, rgb(0 0 0 / 18%)) var(--chat-composer-attachment-overlap),
       transparent calc(var(--chat-composer-attachment-overlap) + 10px)
-    );
+    ),
+    var(--composer-layers);
   --color-zinc-25: oklch(99.2% 0 0);
   --animate-skeleton: skeleton 2.4s infinite;
   /* Duty-cycled indicator animations: long holds with stepped ramps, so the
@@ -410,14 +411,21 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --composer-fill-color: var(--chat-composer-attached-surface);
 }
 [data-slot="composer-context-strip"] {
-  --composer-fill-color: var(--background);
+  --composer-fill-color: transparent;
 }
 
 @utility composer-fill {
-  background-color: var(--composer-fill-color);
-  @supports (color: oklch(from white l c h / 1)) {
-    background-color: oklch(from var(--composer-fill-color) l c h / 1);
-  }
+  /* Composite translucent raised surfaces over the canvas, not the chat text. */
+  --composer-layers:
+    linear-gradient(var(--composer-fill-color), var(--composer-fill-color)),
+    linear-gradient(var(--background), var(--background));
+  background-color: Canvas;
+  background-image:
+    linear-gradient(
+      var(--chat-composer-attached-tint, transparent),
+      var(--chat-composer-attached-tint, transparent)
+    ),
+    var(--composer-layers);
 }
 
 @utility surface-glass {
