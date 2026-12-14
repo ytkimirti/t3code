@@ -453,13 +453,14 @@ describe("DesktopWindow", () => {
     () =>
       Effect.gen(function* () {
         const fakeWindow = makeFakeBrowserWindow();
+        const createdWindowOptions: Electron.BrowserWindowConstructorOptions[] = [];
         const createCount = yield* Ref.make(0);
         const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
         const layer = layerTest({
           window: fakeWindow.window,
           createCount,
           mainWindow,
-          createdWindowOptions: [],
+          createdWindowOptions,
           desktopSettings: {
             ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
             localEnvironmentEnabled: false,
@@ -475,6 +476,11 @@ describe("DesktopWindow", () => {
           yield* Ref.set(mainWindow, Option.none());
           yield* desktopWindow.dispatchMenuAction("new-thread");
           assert.equal(yield* Ref.get(createCount), 3);
+          for (const options of createdWindowOptions) {
+            assert.isUndefined(options.vibrancy);
+            assert.isNotTrue(options.transparent);
+            assert.equal(options.backgroundColor, "#ffffff");
+          }
         }).pipe(Effect.provide(layer));
       }),
   );
