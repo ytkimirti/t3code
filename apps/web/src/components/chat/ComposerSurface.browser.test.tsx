@@ -20,6 +20,16 @@ it("covers the scrolling timeline without allocating composer backdrop filters",
       </ComposerSurface.Shell>
     </>,
   );
+  for (const color of [
+    "--card",
+    "--surface-raised",
+    "--app-theme-surface-raised",
+    "--background",
+  ]) {
+    screen.container.style.setProperty(color, "#ffffff80");
+  }
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) throw new Error("Missing canvas context");
   for (const [selector, pseudo] of [
     ['[data-slot="composer-shell"]', "::before"],
     ['[data-slot="composer-host"]', "::before"],
@@ -31,6 +41,9 @@ it("covers the scrolling timeline without allocating composer backdrop filters",
     if (!surface) throw new Error(`Missing ${selector}`);
     const style = getComputedStyle(surface, pseudo);
     expect(style.backdropFilter, selector).toBe("none");
-    expect(style.backgroundColor, selector).not.toBe("rgba(0, 0, 0, 0)");
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = style.backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+    expect(ctx.getImageData(0, 0, 1, 1).data[3], selector).toBe(255);
   }
 });
