@@ -1,4 +1,13 @@
-import type { ConnectionAttemptError } from "@t3tools/client-runtime/connection";
+import {
+  type ConnectionAttemptError,
+  type ConnectionCatalogEntry,
+  connectionRoutes,
+  connectionRouteKind,
+} from "@t3tools/client-runtime/connection";
+
+export function hasRemoteRoute(entry: ConnectionCatalogEntry) {
+  return connectionRoutes(entry).some((route) => connectionRouteKind(route) !== "loopback");
+}
 
 export function needsInternetCheck(failure: ConnectionAttemptError | null) {
   if (!failure) return true;
@@ -33,6 +42,10 @@ export function createInternetCheck() {
   let next: ReturnType<typeof setTimeout> | undefined;
 
   async function check() {
+    if (typeof AbortController === "undefined") {
+      status = "failed";
+      return;
+    }
     const controller = new AbortController();
     active = controller;
     const timeout = setTimeout(() => controller.abort(), 3_000);
@@ -44,7 +57,7 @@ export function createInternetCheck() {
           credentials: "omit",
           cache: "no-store",
           referrerPolicy: "no-referrer",
-          redirect: "error",
+          redirect: "follow",
           signal: controller.signal,
         }),
       ),

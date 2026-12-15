@@ -4,7 +4,6 @@ import {
   type ConnectionDiagnosis,
   connectionDiagnosisText,
   connectionRoutes,
-  connectionRouteKind,
   hasRelayRoute,
   presentConnectionDiagnosis,
 } from "@t3tools/client-runtime/connection";
@@ -15,7 +14,11 @@ import { useSyncExternalStore } from "react";
 import { ChevronRightIcon } from "lucide-react";
 
 import { APP_VERSION } from "~/branding";
-import { createInternetCheck, needsInternetCheck } from "~/connection/forkInternetCheck";
+import {
+  createInternetCheck,
+  hasRemoteRoute,
+  needsInternetCheck,
+} from "~/connection/forkInternetCheck";
 import { environmentCatalog } from "~/connection/catalog";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -61,7 +64,7 @@ export function useConnectionDiagnosis(environment: EnvironmentPresentation) {
 
 const internetCheck = createInternetCheck();
 
-function InternetCheckHeadline({ detail }: { readonly detail: string }) {
+function InternetCheckHeadline({ detail }: { readonly detail: string | null }) {
   const gt = useGT();
   const status = useSyncExternalStore(internetCheck.subscribe, internetCheck.getSnapshot);
   switch (status) {
@@ -70,6 +73,7 @@ function InternetCheckHeadline({ detail }: { readonly detail: string }) {
     case "failed":
       return gt`Internet check failed. Check your Wi-Fi or internet connection.`;
     case "reachable":
+      if (!detail) return gt`Internet reachable`;
       return (
         <>
           {gt`Internet reachable`} · {detail}
@@ -91,17 +95,18 @@ export function ConnectionDiagnosisHeadline({
   if (
     !environment.entry.enabled ||
     (phase !== "reconnecting" && phase !== "connecting") ||
-    connectionRoutes(environment.entry).every((route) => connectionRouteKind(route) === "loopback")
+    !hasRemoteRoute(environment.entry)
   ) {
     return diagnosis?.headline ?? null;
   }
   if (network === "offline" || state.network === "offline") return gt`This device is offline`;
   const failure = state.lastFailure;
   if (!needsInternetCheck(failure) || (!failure && diagnosis)) return diagnosis?.headline ?? null;
+  if (!failure) return <InternetCheckHeadline detail={null} />;
   const relay =
-    failure?.hop === "relay" ||
-    failure?.hop === "tunnel" ||
-    (failure?.via ?? (relayOnly ? "relay" : "direct")) === "relay";
+    failure.hop === "relay" ||
+    failure.hop === "tunnel" ||
+    (failure.via ?? (relayOnly ? "relay" : "direct")) === "relay";
   const detail =
     relay && diagnosis ? diagnosis.headline : gt`Can't reach ${{ host: environment.label }}`;
   return <InternetCheckHeadline detail={detail} />;

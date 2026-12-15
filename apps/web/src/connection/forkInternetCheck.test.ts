@@ -37,6 +37,7 @@ it("shares a bounded check, recovers with just one response, and stops on reconn
   const reconnect = check.subscribe(vi.fn());
   expect(request).toHaveBeenCalledTimes(2);
   expect(request.mock.calls[0]?.[1]).toMatchObject({
+    redirect: "follow",
     credentials: "omit",
     cache: "no-store",
     referrerPolicy: "no-referrer",
@@ -67,4 +68,12 @@ it("ignores a success that arrives after the last banner closed", async () => {
   expect(check.getSnapshot()).toBe("checking");
   expect(listener).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("does not hang if network cancellation is unavailable", () => {
+  vi.stubGlobal("AbortController", undefined);
+  const check = createInternetCheck();
+  const unsubscribe = check.subscribe(vi.fn());
+  expect(check.getSnapshot()).toBe("failed");
+  unsubscribe();
 });

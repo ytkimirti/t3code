@@ -16,6 +16,7 @@ import { UnplugIcon, WifiOffIcon } from "lucide-react";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { environmentCatalog } from "../../connection/catalog";
 import { ConnectionDiagnosisHeadline } from "../settings/ConnectionDiagnosisDetails";
+import { hasRemoteRoute } from "../../connection/forkInternetCheck";
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
 import {
   useEnvironmentDisconnectDelay,
@@ -203,27 +204,30 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       unavailableConnection !== null &&
       !suppressUnavailableBanner;
     if (showUnavailableBanner) {
+      const deviceOffline =
+        unavailableConnection.phase === "offline" &&
+        activeEnvironment !== null &&
+        hasRemoteRoute(activeEnvironment.entry);
       items.push({
         id: `environment-unavailable:${activeEnvironmentUnavailableState.environmentId}`,
         variant: unavailableConnection.phase === "error" ? "error" : "warning",
         group: "environment",
-        icon: unavailableConnection.phase === "offline" ? <WifiOffIcon /> : <UnplugIcon />,
+        icon: deviceOffline ? <WifiOffIcon /> : <UnplugIcon />,
         title: awaitingApproval
           ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is waiting to approve this device`
           : environmentReconnecting
             ? gt`Reconnecting to ${{ environment: activeEnvironmentUnavailableState.label }}`
-            : unavailableConnection.phase === "offline"
+            : deviceOffline
               ? gt`This device is offline`
               : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
         wrapDescription: !awaitingApproval,
-        description:
-          unavailableConnection.phase === "offline" ? (
-            gt`Check Wi-Fi or Ethernet to reconnect to ${{ host: activeEnvironmentUnavailableState.label }}`
-          ) : awaitingApproval ? (
-            (unavailableConnection.error ?? undefined)
-          ) : activeEnvironment ? (
-            <ConnectionDiagnosisHeadline environment={activeEnvironment} />
-          ) : undefined,
+        description: deviceOffline ? (
+          gt`Check Wi-Fi or Ethernet to reconnect to ${{ host: activeEnvironmentUnavailableState.label }}`
+        ) : awaitingApproval ? (
+          (unavailableConnection.error ?? undefined)
+        ) : activeEnvironment ? (
+          <ConnectionDiagnosisHeadline environment={activeEnvironment} />
+        ) : undefined,
         // Actions are right-aligned, so the retry button stays last and stays mounted: Disconnect
         // appearing later or an attempt starting must never slide Disconnect under the cursor.
         actions: (
