@@ -1,0 +1,70 @@
+import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+
+import { createInternetCheck, needsInternetCheck } from "./forkInternetCheck";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it("checks ambiguous timeouts without masking a known cause or an HTTP response", () => {
+  const timeout = { reason: "timeout", detail: "Timed out" } as const;
+  expect(needsInternetCheck(null)).toBe(true);
+  expect(needsInternetCheck(new ConnectionTransientError(timeout))).toBe(true);
+  expect(needsInternetCheck(new ConnectionTransientError({ ...timeout, httpStatus: 504 }))).toBe(
+    false,
+  );
+  expect(
+    needsInternetCheck(new ConnectionTransientError({ ...timeout, failureCause: "tunnel_down" })),
+  ).toBe(false);
+  expect(
+    needsInternetCheck(new ConnectionTransientError({ ...timeout, reason: "approval-pending" })),
+  ).toBe(false);
+});
+
+it("shares a bounded check, recovers with just one response, and stops on reconnect", async () => {
+  vi.useFakeTimers();
+  const request = vi.fn(
+    (_url: string, init: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      }),
+  );
+  vi.stubGlobal("fetch", request);
+  const check = createInternetCheck();
+  const leave = check.subscribe(vi.fn());
+  const reconnect = check.subscribe(vi.fn());
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[0]?.[1]).toMatchObject({
+    credentials: "omit",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+  });
+  leave();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(check.getSnapshot()).toBe("failed");
+  request.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(check.getSnapshot()).toBe("reachable");
+  expect(request.mock.calls[3]?.[1].signal?.aborted).toBe(true);
+  reconnect();
+  expect(check.getSnapshot()).toBe("checking");
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(request).toHaveBeenCalledTimes(4);
+});
+
+it("ignores a success that arrives after the last banner closed", async () => {
+  vi.useFakeTimers();
+  const late = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", () => late.promise);
+  const check = createInternetCheck();
+  const listener = vi.fn();
+  const unsubscribe = check.subscribe(listener);
+  unsubscribe();
+  late.resolve(new Response());
+  await vi.advanceTimersByTimeAsync(0);
+  expect(check.getSnapshot()).toBe("checking");
+  expect(listener).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});

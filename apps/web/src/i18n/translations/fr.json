@@ -11717,7 +11717,14 @@
   "b83f5703f97a76a1": "serveur",
   "d64269d2c1506700": "Masquer les fils de ce serveur. Réactivez-le dans Environnements.",
   "b06850d51cab5711": [["environment"], " attend d’approuver cet appareil"],
-  "a6528cf818473317": [["environment"], " se reconnecte"],
+  "0ed8b06ef90ff40e": "Vérification de l’accès à Internet…",
+  "09d7126050b2b7b3": "Échec du test de connexion. Vérifiez votre Wi-Fi ou votre accès à Internet.",
+  "320a19efa8c6b3b2": "Internet accessible",
+  "ef0966762e0bc8a2": ["Impossible de joindre ", ["host"]],
+  "cd2af667fe00a7b6": [
+    "Vérifiez votre connexion Wi-Fi ou Ethernet pour vous reconnecter à ",
+    ["host"]
+  ],
   "03f60bfa49fac05f": [["environment"], " est hors ligne"],
   "231ebd12f91c2ba1": "Réessayer maintenant",
   "79be67c8885af022": "Se reconnecter",

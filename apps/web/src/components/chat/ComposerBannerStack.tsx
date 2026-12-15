@@ -20,6 +20,7 @@ export interface ComposerBannerStackItem {
   readonly icon: ReactNode;
   readonly title: ReactNode;
   readonly description?: ReactNode;
+  readonly wrapDescription?: boolean;
   readonly children?: ReactNode;
   readonly actions?: ReactNode;
   readonly dismissLabel?: string;
@@ -186,7 +187,13 @@ function NoticeCard({
         <ComposerBanner.Icon className="h-(--composer-banner-icon-column) self-start">
           {item.icon}
         </ComposerBanner.Icon>
-        <ComposerBanner.Content className="items-baseline whitespace-nowrap">
+        <ComposerBanner.Content
+          className={
+            item.wrapDescription
+              ? "flex-wrap items-baseline gap-y-0"
+              : "items-baseline whitespace-nowrap"
+          }
+        >
           <NoticeText
             detailsLabel={
               typeof item.title === "string"
@@ -204,7 +211,11 @@ function NoticeCard({
                   ? gt`Show details: ${{ title: item.title }}`
                   : gt`Show notice details`
               }
-              className="w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only"
+              className={
+                item.wrapDescription
+                  ? "min-w-0 wrap-anywhere text-muted-foreground"
+                  : "w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only"
+              }
             >
               {item.description}
             </NoticeText>

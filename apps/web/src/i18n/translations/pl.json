@@ -12692,7 +12692,14 @@
   "b83f5703f97a76a1": "serwer",
   "d64269d2c1506700": "Ukryj wątki tego serwera. Włącz go ponownie w Środowiskach.",
   "b06850d51cab5711": [["environment"], " czeka na zatwierdzenie tego urządzenia"],
-  "a6528cf818473317": [["environment"], " ponownie się łączy"],
+  "0ed8b06ef90ff40e": "Sprawdzanie dostępu do internetu…",
+  "09d7126050b2b7b3": "Test połączenia z internetem nie powiódł się. Sprawdź Wi-Fi lub połączenie z internetem.",
+  "320a19efa8c6b3b2": "Internet dostępny",
+  "ef0966762e0bc8a2": ["Nie można połączyć się z ", ["host"]],
+  "cd2af667fe00a7b6": [
+    "Sprawdź połączenie Wi-Fi lub Ethernet, aby ponownie połączyć się z ",
+    ["host"]
+  ],
   "03f60bfa49fac05f": [["environment"], " jest offline"],
   "231ebd12f91c2ba1": "Ponów teraz",
   "79be67c8885af022": "Połącz ponownie",

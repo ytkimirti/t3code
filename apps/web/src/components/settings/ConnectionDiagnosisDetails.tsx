@@ -4,15 +4,18 @@ import {
   type ConnectionDiagnosis,
   connectionDiagnosisText,
   connectionRoutes,
+  connectionRouteKind,
   hasRelayRoute,
   presentConnectionDiagnosis,
 } from "@t3tools/client-runtime/connection";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { useSyncExternalStore } from "react";
 import { ChevronRightIcon } from "lucide-react";
 
 import { APP_VERSION } from "~/branding";
+import { createInternetCheck, needsInternetCheck } from "~/connection/forkInternetCheck";
 import { environmentCatalog } from "~/connection/catalog";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -56,13 +59,52 @@ export function useConnectionDiagnosis(environment: EnvironmentPresentation) {
   return { diagnosis, state, relayOnly };
 }
 
-/** The failure headline alone, for banners outside Settings. */
+const internetCheck = createInternetCheck();
+
+function InternetCheckHeadline({ detail }: { readonly detail: string }) {
+  const gt = useGT();
+  const status = useSyncExternalStore(internetCheck.subscribe, internetCheck.getSnapshot);
+  switch (status) {
+    case "checking":
+      return gt`Checking internet access…`;
+    case "failed":
+      return gt`Internet check failed. Check your Wi-Fi or internet connection.`;
+    case "reachable":
+      return (
+        <>
+          {gt`Internet reachable`} · {detail}
+        </>
+      );
+  }
+}
+
+/** Only probe while a visible remote reconnect banner has no more specific explanation. */
 export function ConnectionDiagnosisHeadline({
   environment,
 }: {
   readonly environment: EnvironmentPresentation;
 }) {
-  return useConnectionDiagnosis(environment).diagnosis?.headline ?? null;
+  const gt = useGT();
+  const { diagnosis, state, relayOnly } = useConnectionDiagnosis(environment);
+  const network = useAtomValue(environmentCatalog.networkStatusValueAtom);
+  const phase = environment.connection.phase;
+  if (
+    !environment.entry.enabled ||
+    (phase !== "reconnecting" && phase !== "connecting") ||
+    connectionRoutes(environment.entry).every((route) => connectionRouteKind(route) === "loopback")
+  ) {
+    return diagnosis?.headline ?? null;
+  }
+  if (network === "offline" || state.network === "offline") return gt`This device is offline`;
+  const failure = state.lastFailure;
+  if (!needsInternetCheck(failure) || (!failure && diagnosis)) return diagnosis?.headline ?? null;
+  const relay =
+    failure?.hop === "relay" ||
+    failure?.hop === "tunnel" ||
+    (failure?.via ?? (relayOnly ? "relay" : "direct")) === "relay";
+  const detail =
+    relay && diagnosis ? diagnosis.headline : gt`Can't reach ${{ host: environment.label }}`;
+  return <InternetCheckHeadline detail={detail} />;
 }
 
 const HOP_MARK = { ok: "✓", failed: "✕", unchecked: "–" } as const;

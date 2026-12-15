@@ -12,7 +12,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { WifiOffIcon } from "lucide-react";
+import { UnplugIcon, WifiOffIcon } from "lucide-react";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { environmentCatalog } from "../../connection/catalog";
 import { ConnectionDiagnosisHeadline } from "../settings/ConnectionDiagnosisDetails";
@@ -207,17 +207,23 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         id: `environment-unavailable:${activeEnvironmentUnavailableState.environmentId}`,
         variant: unavailableConnection.phase === "error" ? "error" : "warning",
         group: "environment",
-        icon: <WifiOffIcon />,
+        icon: unavailableConnection.phase === "offline" ? <WifiOffIcon /> : <UnplugIcon />,
         title: awaitingApproval
           ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is waiting to approve this device`
           : environmentReconnecting
-            ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is reconnecting`
-            : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
-        description: awaitingApproval ? (
-          (unavailableConnection.error ?? undefined)
-        ) : activeEnvironment ? (
-          <ConnectionDiagnosisHeadline environment={activeEnvironment} />
-        ) : undefined,
+            ? gt`Reconnecting to ${{ environment: activeEnvironmentUnavailableState.label }}`
+            : unavailableConnection.phase === "offline"
+              ? gt`This device is offline`
+              : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
+        wrapDescription: !awaitingApproval,
+        description:
+          unavailableConnection.phase === "offline" ? (
+            gt`Check Wi-Fi or Ethernet to reconnect to ${{ host: activeEnvironmentUnavailableState.label }}`
+          ) : awaitingApproval ? (
+            (unavailableConnection.error ?? undefined)
+          ) : activeEnvironment ? (
+            <ConnectionDiagnosisHeadline environment={activeEnvironment} />
+          ) : undefined,
         // Actions are right-aligned, so the retry button stays last and stays mounted: Disconnect
         // appearing later or an attempt starting must never slide Disconnect under the cursor.
         actions: (
