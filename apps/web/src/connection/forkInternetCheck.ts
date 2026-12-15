@@ -5,8 +5,8 @@ import {
   connectionRouteKind,
 } from "@t3tools/client-runtime/connection";
 
-export function hasRemoteRoute(entry: ConnectionCatalogEntry) {
-  return connectionRoutes(entry).some((route) => connectionRouteKind(route) !== "loopback");
+export function requiresNetwork(entry: ConnectionCatalogEntry) {
+  return connectionRoutes(entry).every((route) => connectionRouteKind(route) !== "loopback");
 }
 
 export function needsInternetCheck(failure: ConnectionAttemptError | null) {

@@ -16,7 +16,7 @@ import { UnplugIcon, WifiOffIcon } from "lucide-react";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { environmentCatalog } from "../../connection/catalog";
 import { ConnectionDiagnosisHeadline } from "../settings/ConnectionDiagnosisDetails";
-import { hasRemoteRoute } from "../../connection/forkInternetCheck";
+import { requiresNetwork } from "../../connection/forkInternetCheck";
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
 import {
   useEnvironmentDisconnectDelay,
@@ -207,7 +207,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       const deviceOffline =
         unavailableConnection.phase === "offline" &&
         activeEnvironment !== null &&
-        hasRemoteRoute(activeEnvironment.entry);
+        requiresNetwork(activeEnvironment.entry);
       items.push({
         id: `environment-unavailable:${activeEnvironmentUnavailableState.environmentId}`,
         variant: unavailableConnection.phase === "error" ? "error" : "warning",

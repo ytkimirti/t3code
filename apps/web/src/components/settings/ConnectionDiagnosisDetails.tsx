@@ -16,7 +16,7 @@ import { ChevronRightIcon } from "lucide-react";
 import { APP_VERSION } from "~/branding";
 import {
   createInternetCheck,
-  hasRemoteRoute,
+  requiresNetwork,
   needsInternetCheck,
 } from "~/connection/forkInternetCheck";
 import { environmentCatalog } from "~/connection/catalog";
@@ -95,14 +95,17 @@ export function ConnectionDiagnosisHeadline({
   if (
     !environment.entry.enabled ||
     (phase !== "reconnecting" && phase !== "connecting") ||
-    !hasRemoteRoute(environment.entry)
+    !requiresNetwork(environment.entry)
   ) {
     return diagnosis?.headline ?? null;
   }
   if (network === "offline" || state.network === "offline") return gt`This device is offline`;
   const failure = state.lastFailure;
   if (!needsInternetCheck(failure) || (!failure && diagnosis)) return diagnosis?.headline ?? null;
-  if (!failure) return <InternetCheckHeadline detail={null} />;
+  // SSH setup and local preparation errors can share this reason with a server response.
+  if (!failure || failure.reason === "remote-unavailable") {
+    return <InternetCheckHeadline detail={null} />;
+  }
   const relay =
     failure.hop === "relay" ||
     failure.hop === "tunnel" ||

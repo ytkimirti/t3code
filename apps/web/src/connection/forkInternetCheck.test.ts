@@ -1,7 +1,13 @@
-import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
+import {
+  ConnectionTransientError,
+  PrimaryConnectionTarget,
+  RelayConnectionTarget,
+} from "@t3tools/client-runtime/connection";
+import { EnvironmentId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
-import { createInternetCheck, needsInternetCheck } from "./forkInternetCheck";
+import { createInternetCheck, needsInternetCheck, requiresNetwork } from "./forkInternetCheck";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -76,4 +82,19 @@ it("does not hang if network cancellation is unavailable", () => {
   const unsubscribe = check.subscribe(vi.fn());
   expect(check.getSnapshot()).toBe("failed");
   unsubscribe();
+});
+
+it("does not blame Wi-Fi when a loopback connection also has a remote route", () => {
+  const host = { environmentId: EnvironmentId.make("local"), label: "Local" };
+  const local = {
+    target: new PrimaryConnectionTarget({
+      ...host,
+      httpBaseUrl: "http://localhost:3000",
+      wsBaseUrl: "ws://localhost:3000",
+    }),
+    profile: Option.none(),
+  };
+  const relay = { target: new RelayConnectionTarget(host), profile: Option.none() };
+  expect(requiresNetwork({ ...relay, enabled: true })).toBe(true);
+  expect(requiresNetwork({ ...local, enabled: true, alternateRoutes: [relay] })).toBe(false);
 });
