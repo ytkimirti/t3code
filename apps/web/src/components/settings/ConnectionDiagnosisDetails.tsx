@@ -17,7 +17,7 @@ import { APP_VERSION } from "~/branding";
 import {
   createInternetCheck,
   requiresNetwork,
-  needsInternetCheck,
+  internetCheckMode,
 } from "~/connection/forkInternetCheck";
 import { environmentCatalog } from "~/connection/catalog";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
@@ -89,7 +89,7 @@ export function ConnectionDiagnosisHeadline({
   readonly environment: EnvironmentPresentation;
 }) {
   const gt = useGT();
-  const { diagnosis, state, relayOnly } = useConnectionDiagnosis(environment);
+  const { diagnosis, state } = useConnectionDiagnosis(environment);
   const network = useAtomValue(environmentCatalog.networkStatusValueAtom);
   const phase = environment.connection.phase;
   if (
@@ -100,18 +100,14 @@ export function ConnectionDiagnosisHeadline({
     return diagnosis?.headline ?? null;
   }
   if (network === "offline" || state.network === "offline") return gt`This device is offline`;
-  const failure = state.lastFailure;
-  if (!needsInternetCheck(failure) || (!failure && diagnosis)) return diagnosis?.headline ?? null;
-  // SSH setup and local preparation errors can share this reason with a server response.
-  if (!failure || failure.reason === "remote-unavailable") {
-    return <InternetCheckHeadline detail={null} />;
-  }
-  const relay =
-    failure.hop === "relay" ||
-    failure.hop === "tunnel" ||
-    (failure.via ?? (relayOnly ? "relay" : "direct")) === "relay";
+  const mode = internetCheckMode(state.lastFailure);
+  if (!mode || (!state.lastFailure && diagnosis)) return diagnosis?.headline ?? null;
   const detail =
-    relay && diagnosis ? diagnosis.headline : gt`Can't reach ${{ host: environment.label }}`;
+    mode === "internet"
+      ? null
+      : mode === "server"
+        ? gt`Can't reach ${{ host: environment.label }}`
+        : (diagnosis?.headline ?? null);
   return <InternetCheckHeadline detail={detail} />;
 }
 

@@ -7,26 +7,33 @@ import { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
-import { createInternetCheck, needsInternetCheck, requiresNetwork } from "./forkInternetCheck";
+import { createInternetCheck, internetCheckMode, requiresNetwork } from "./forkInternetCheck";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
-it("checks ambiguous timeouts without masking a known cause or an HTTP response", () => {
+it("names only an explicitly identified hop, never a guess during setup or credential renewal", () => {
   const timeout = { reason: "timeout", detail: "Timed out" } as const;
-  expect(needsInternetCheck(null)).toBe(true);
-  expect(needsInternetCheck(new ConnectionTransientError(timeout))).toBe(true);
-  expect(needsInternetCheck(new ConnectionTransientError({ ...timeout, httpStatus: 504 }))).toBe(
-    false,
-  );
+  expect(internetCheckMode(null)).toBe("internet");
+  for (const reason of ["network", "timeout", "transport", "remote-unavailable"] as const) {
+    expect(
+      internetCheckMode(new ConnectionTransientError({ reason, detail: "Setup failed" })),
+    ).toBe("internet");
+  }
+  for (const hop of ["server", "tunnel", "relay"] as const) {
+    expect(internetCheckMode(new ConnectionTransientError({ ...timeout, hop }))).toBe(hop);
+  }
   expect(
-    needsInternetCheck(new ConnectionTransientError({ ...timeout, failureCause: "tunnel_down" })),
-  ).toBe(false);
+    internetCheckMode(new ConnectionTransientError({ ...timeout, httpStatus: 504 })),
+  ).toBeNull();
   expect(
-    needsInternetCheck(new ConnectionTransientError({ ...timeout, reason: "approval-pending" })),
-  ).toBe(false);
+    internetCheckMode(new ConnectionTransientError({ ...timeout, failureCause: "tunnel_down" })),
+  ).toBeNull();
+  expect(
+    internetCheckMode(new ConnectionTransientError({ ...timeout, reason: "approval-pending" })),
+  ).toBeNull();
 });
 
 it("shares a bounded check, recovers with just one response, and stops on reconnect", async () => {

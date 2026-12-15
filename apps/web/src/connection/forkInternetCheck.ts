@@ -9,22 +9,24 @@ export function requiresNetwork(entry: ConnectionCatalogEntry) {
   return connectionRoutes(entry).every((route) => connectionRouteKind(route) !== "loopback");
 }
 
-export function needsInternetCheck(failure: ConnectionAttemptError | null) {
-  if (!failure) return true;
+// Setup, credential renewal and an actual socket can all time out. Only name
+// a failed hop when the connection runtime identified it, not from the saved route.
+export function internetCheckMode(failure: ConnectionAttemptError | null) {
+  if (!failure) return "internet";
   if (failure.failureCause || failure.httpStatus !== undefined || failure.hop === "device") {
-    return false;
+    return null;
   }
   switch (failure.reason) {
     case "network":
     case "transport":
     case "timeout":
     case "relay-unavailable":
-      return true;
+      return failure.hop ?? "internet";
     case "endpoint-unavailable":
     case "remote-unavailable":
-      return failure.hop === undefined;
+      return failure.hop === undefined ? "internet" : null;
     default:
-      return false;
+      return null;
   }
 }
 
