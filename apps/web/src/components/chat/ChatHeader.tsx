@@ -59,7 +59,10 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ForkContextMeter } from "./ForkContextMeter";
 
 interface ChatHeaderProps {
-  freehandContext?: Pick<OrchestrationV2ProviderThread, "id" | "contextUsage"> | null;
+  freehandContext?: Pick<
+    OrchestrationV2ProviderThread,
+    "id" | "contextUsage" | "nativeThreadRef"
+  > | null;
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
@@ -467,7 +470,10 @@ export const ChatHeader = memo(function ChatHeader({
         // Give the guest indicator and its Stop sharing action the whole slot when present.
         <div className="shrink-0 not-last:hidden">
           <ForkContextMeter
-            key={`${activeThreadEnvironmentId}:${activeThreadId}:${freehandContext.id}`}
+            key={`${activeThreadEnvironmentId}:${activeThreadId}:${freehandContext.id}:${freehandContext.nativeThreadRef?.nativeId}`}
+            environmentId={activeThreadEnvironmentId}
+            cwd={activeProjectCwd}
+            session={freehandContext.nativeThreadRef?.nativeId}
             used={freehandContext.contextUsage.usedTokens}
             limit={freehandContext.contextUsage.maxTokens}
           />

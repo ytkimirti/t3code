@@ -1,7 +1,31 @@
 {
+  "3919585121f10737": "Dostępna jest tylko suma. Freehand może skracać wyniki narzędzi lub streszczać starsze wiadomości.",
+  "c6a6df48c5d19765": "Wywołanie modelu",
+  "fcb79a357614153e": ["Wywołanie ", ["number"], " · ", ["tokens"]],
+  "9e7efc7aa9e65225": "Asystent",
+  "44ab9ae13e7e2157": "Wyniki narzędzi",
+  "38e3fa341c74d3b5": "Definicje narzędzi",
+  "3e38a1728bc3bed7": "Rozumowanie",
+  "d6ce7733a9f95c94": "Wynik narzędzia",
+  "76e2fbdd0af19a6b": ["Wolne: ", ["free"]],
+  "0d228da719f0d025": [["limit"], " tokenów"],
+  "1839367840f5c4de": "Poprzednie wywołanie",
+  "ce97966391aedf48": "Po kompresji",
+  "6ad5791d341d65d4": ["Wywołanie ", ["number"]],
+  "5ed01c3e235c8990": "Następne wywołanie",
+  "8dcb6743dc763353": "Najnowsze",
+  "063f81751e997d50": "Zmiany Freehand",
+  "84173d68900b5a55": "Wiadomości",
+  "956adcc722552806": "Usunięte",
+  "9776e14ab8575007": "Największe",
+  "a97dd9687d647c9c": "Streszczono",
+  "4f2eea92d1368cf3": "Zmieniono",
+  "aee7265d3786f051": "Zmieniono dane wejściowe",
+  "3735799fa7261705": "Zobacz wywołanie",
+  "3af1f2ff3c490777": "Między zarejestrowanymi wywołaniami nie usunięto żadnej wiadomości.",
+  "eee74915197f04f0": "Sumy wywołań są mierzone. Rozmiary wiadomości i źródeł są szacowane w tysiącach tokenów.",
   "4d2642e0ee64e942": ["Kontekst Freehand: ", ["detail"]],
   "730968c2cac763d3": "Ostatnie zmiany w tym widoku",
-  "18b3fed139c72331": "To dane wejściowe ostatniego wywołania modelu przez Freehand, nie suma dla całego czatu. Liczba tokenów może spaść, gdy Freehand skraca wyniki narzędzi lub streszcza starsze wiadomości.",
   "58340a699c9ec941": "Czat boczny",
   "80b5e637e4e2b99b": "Komentarze muszą być przypisane do wiersza w diffie.",
   "ee478f4526b4ca8f": "Wątek",
@@ -17305,7 +17329,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",

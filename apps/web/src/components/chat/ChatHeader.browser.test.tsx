@@ -34,7 +34,11 @@ function header(title: string, usedTokens?: number, id = "provider-thread") {
         freehandContext={
           usedTokens === undefined
             ? null
-            : { id: ProviderThreadId.make(id), contextUsage: { usedTokens, maxTokens: 258400 } }
+            : {
+                id: ProviderThreadId.make(id),
+                nativeThreadRef: null,
+                contextUsage: { usedTokens, maxTokens: 258400 },
+              }
         }
         isServerThread
         activeProject={null}
@@ -98,13 +102,13 @@ it("tracks falling context usage and resets the graph on a provider thread chang
   await screen.rerender(header("Chat", 80000));
   await meter.click();
   const popup = page.getByRole("dialog");
-  await expect.element(popup.getByText("80,000 of 258,400 tokens")).toBeVisible();
+  await expect.element(popup.getByText("80k of 258.4k tokens")).toBeVisible();
   await screen.rerender(header("Chat", 12000));
   await expect.element(popup.getByText("50k → 12k")).toBeVisible();
   await expect.element(meter).toHaveTextContent("12k");
   await screen.rerender(header("Chat", 12000, "next"));
   await meter.click();
-  await expect.element(popup.getByText("12,000 of 258,400 tokens")).toBeVisible();
+  await expect.element(popup.getByText("12k of 258.4k tokens")).toBeVisible();
   await expect.element(popup.getByText("Recent changes in this view")).not.toBeInTheDocument();
   await screen.rerender(header("Chat"));
   await expect.element(meter).not.toBeInTheDocument();
