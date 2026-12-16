@@ -569,11 +569,17 @@ describe("ThreadTitleRegenerationService", () => {
   );
 
   it.effect.each([
-    { prefix: "", name: "note.WAV", mimeType: "application/octet-stream" },
-    { prefix: "Ultrathink:\n", name: "Voice-7s.wav", mimeType: "audio/wav" },
+    { prefix: "", name: "note.WAV", mimeType: "application/octet-stream", mixed: false },
+    { prefix: "Ultrathink:\n", name: "Voice-7s.wav", mimeType: "audio/wav", mixed: false },
+    {
+      prefix: "12345678-1234-4567-8123-123456789abc\n\n",
+      name: "Voice-45s.wav",
+      mixed: true,
+      mimeType: "audio/wav",
+    },
   ] as const)(
     "titles voice prompts with $name from the first finished reply without resending the recording",
-    ({ prefix, name, mimeType }) =>
+    ({ prefix, name, mimeType, mixed }) =>
       Effect.gen(function* () {
         const harness = makeHarness();
         yield* Effect.gen(function* () {
@@ -657,7 +663,7 @@ describe("ThreadTitleRegenerationService", () => {
           });
           assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
           assert.deepInclude(harness.generateThreadTitle.mock.calls[0]?.[0], {
-            message: answer,
+            message: mixed ? `USER:\n${prefix.trim()}\n\nASSISTANT:\n${answer}` : answer,
             attachments: [],
           });
         }).pipe(Effect.provide(harness.layer));

@@ -54,6 +54,10 @@ export function attachmentFileExtension(fileName: string): string {
   return extension;
 }
 
+export function isVoiceAttachment(file: ChatAttachment): boolean {
+  return file.type === "file" && attachmentFileExtension(file.name) === ".wav";
+}
+
 function attachmentIdExtensionSuffix(extension: string | undefined): string {
   if (!extension) {
     return "";

@@ -1,5 +1,9 @@
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
+import {
+  isAttachmentOnlyBootstrapPrompt,
+  replaceComposerContextReferences,
+  restoreAttachmentOnlyBootstrapPrompt,
+} from "@t3tools/shared/composerContextReferences";
 import {
   CommandId,
   type ChatAttachment,
@@ -21,6 +25,7 @@ import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
+import { isVoiceAttachment } from "../attachmentStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import type { OrchestratorV2Error } from "./Orchestrator.ts";
@@ -210,8 +215,24 @@ const make = Effect.gen(function* () {
           const reply = messages.find(
             (m) => !m.streaming && m.text.trim() && m.nodeId && completed.has(m.nodeId),
           );
-          if (!reply) return { status: "unchanged" as const };
-          context = { message: limitTitleMessage(reply.text.trim(), 600), attachments: [] };
+          const text = replaceComposerContextReferences(message.text, (ref) =>
+            ref.kind === "file" || ref.kind === "image" ? "" : ref.source,
+          ).trim();
+          const user = isAttachmentOnlyBootstrapPrompt(
+            restoreAttachmentOnlyBootstrapPrompt(text, true),
+          )
+            ? ""
+            : text;
+          const answer = reply ? limitTitleMessage(reply.text.trim(), 600) : "";
+          if (!answer && !user) return { status: "unchanged" as const };
+          const attachments = message.attachments.filter((file) => !isVoiceAttachment(file));
+          context =
+            user && answer
+              ? formatThreadTitleContext([
+                  { role: "user", text: user, attachments },
+                  { role: "assistant", text: answer },
+                ])
+              : { message: user || answer, attachments };
         } else {
           context =
             message === undefined
