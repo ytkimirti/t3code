@@ -225,14 +225,13 @@ const make = Effect.gen(function* () {
             : text;
           const answer = reply ? limitTitleMessage(reply.text.trim(), 600) : "";
           if (!answer && !user) return { status: "unchanged" as const };
-          const attachments = message.attachments.filter((file) => !isVoiceAttachment(file));
-          context =
-            user && answer
-              ? formatThreadTitleContext([
-                  { role: "user", text: user, attachments },
-                  { role: "assistant", text: answer },
-                ])
-              : { message: user || answer, attachments };
+          context = {
+            message:
+              user && answer
+                ? `Reply to the spoken request:\n${answer}\n\nAccompanying text:\n${user}`
+                : user || answer,
+            attachments: message.attachments.filter((file) => !isVoiceAttachment(file)),
+          };
         } else {
           context =
             message === undefined

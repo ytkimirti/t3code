@@ -663,7 +663,9 @@ describe("ThreadTitleRegenerationService", () => {
           });
           assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
           assert.deepInclude(harness.generateThreadTitle.mock.calls[0]?.[0], {
-            message: mixed ? `USER:\n${prefix.trim()}\n\nASSISTANT:\n${answer}` : answer,
+            message: mixed
+              ? `Reply to the spoken request:\n${answer}\n\nAccompanying text:\n${prefix.trim()}`
+              : answer,
             attachments: [],
           });
         }).pipe(Effect.provide(harness.layer));
