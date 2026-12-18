@@ -2166,6 +2166,7 @@ export default function ChatView(props: ChatViewProps) {
   const showComposerContextStrip =
     mountComposerContextStrip &&
     (isMobileViewport || !isLocalDraftThread || workspaceDraft === draftId);
+  const hideWorkspace = workspaceDraft === null ? undefined : () => setWorkspaceDraft(null);
   const terminalShortcutLabelOptions = {
     context: {
       terminalFocus: true,
@@ -4335,9 +4336,8 @@ export default function ChatView(props: ChatViewProps) {
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
-                          onFocusCapture={
-                            workspaceDraft === null ? undefined : () => setWorkspaceDraft(null)
-                          }
+                          onInputCapture={hideWorkspace}
+                          onPointerDownCapture={hideWorkspace}
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}
                         >
