@@ -853,6 +853,10 @@ export interface AcpAdapterV2Flavor {
    * agent request, tool or subagent is open, and replaces the agent before the next turn.
    */
   readonly promptInactivityTimeout?: Duration.Input;
+  readonly idleTimeoutMs?: number;
+  readonly promptMeta?: (
+    message: ProviderAdapter.ProviderAdapterV2TurnInput["message"],
+  ) => EffectAcpSchema.PromptRequest["_meta"];
   /**
    * After `usage_update` closes a reply while `session/prompt` stays silent, verify the native
    * outcome once this grace elapses and complete and recycle the runtime if the turn finished.
@@ -12620,13 +12624,21 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     sequence: ++context.appContextSequence,
                   }
                 : undefined;
+            const promptMeta = flavor.promptMeta?.(turnInput.message);
             yield* followPrompt(
               context,
               (superseded) =>
                 compactSession === undefined
                   ? sendPromptWhenIdle(
                       context,
-                      () => runtime.prompt({ prompt: promptParts!.prompt }, promptOptions),
+                      () =>
+                        runtime.prompt(
+                          {
+                            prompt: promptParts!.prompt,
+                            ...(promptMeta === undefined ? {} : { _meta: promptMeta }),
+                          },
+                          promptOptions,
+                        ),
                       superseded,
                     )
                   : Deferred.succeed(context.promptDispatched, undefined).pipe(
@@ -12810,6 +12822,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   const releasedForSteer = context.foregroundIdle;
                   // Once the open prompt has settled, the steer goes out as a plain prompt.
                   const steerMeta = previousPromptSettled ? undefined : flavor.steerPromptMeta;
+                  const promptMeta = flavor.promptMeta?.(turnInput.message);
                   const trackedSteer = pendingSteer;
                   const runPromptAttempt = Effect.fnUntraced(function* (
                     payload: Omit<EffectAcpSchema.PromptRequest, "sessionId">,
@@ -12847,7 +12860,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                         () =>
                           runPromptAttempt({
                             prompt: steerPrompt,
-                            ...(steerMeta === undefined ? {} : { _meta: steerMeta }),
+                            ...(steerMeta === undefined && promptMeta === undefined
+                              ? {}
+                              : { _meta: { ...promptMeta, ...steerMeta } }),
                           }).pipe(
                             // The turn ended before it took the steer, so it starts the next
                             // prompt, unless Stop or a later steer came first.
@@ -13074,6 +13089,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             return providerSession;
           },
           canResumeAfterRestart: canLoadSession || canResumeSession,
+          ...(flavor.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: flavor.idleTimeoutMs }),
           events: Stream.fromEffectRepeat(Queue.take(events)),
           ...(flavor.getModelContextWindow === undefined
             ? {}

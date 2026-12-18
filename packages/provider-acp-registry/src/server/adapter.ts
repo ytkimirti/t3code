@@ -332,6 +332,13 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
     ...(isFreehand(options)
       ? {
           registerExtensions: (context) => Effect.sync(() => registerSlackCli(context)),
+          idleTimeoutMs: 15 * 60_000,
+          promptMeta: (message) =>
+            message.createdBy === "user" &&
+            (message.creationSource === "web" || message.creationSource === "mobile") &&
+            message.scheduledTaskId === undefined
+              ? { "t3code.dev/interactive": true }
+              : undefined,
           steersWithPrompt: (result) =>
             result.agentCapabilities?._meta?.["t3code.dev/promptSteering"] === true,
         }

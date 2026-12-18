@@ -1368,6 +1368,7 @@ describe("AcpRegistryAdapterV2", () => {
           ProviderInstanceId.make("freehand"),
         );
         const { turns } = runtime.providerSession.capabilities;
+        assert.equal(runtime.idleTimeoutMs, 15 * 60_000);
         assert.equal(turns.supportsActiveSteering, supported);
         assert.isFalse(turns.supportsSteeringByInterruptRestart);
       }
