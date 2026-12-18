@@ -2154,6 +2154,7 @@ export default function ChatView(props: ChatViewProps) {
           reportedModelSelection,
         );
   const showTouchControls = isMobileViewport || isCoarsePointer;
+  const showDraftProjectPicker = showTouchControls || !activeProject || activeProjectIsScratch;
   const [workspaceDraft, setWorkspaceDraft] = useState<typeof draftId>(null);
   const mountComposerContextStrip =
     !embedded &&
@@ -4307,8 +4308,7 @@ export default function ChatView(props: ChatViewProps) {
                   data-chat-composer-stack="true"
                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
                 >
-                  {isDraftHeroState &&
-                  (showTouchControls || !activeProject || activeProjectIsScratch) ? (
+                  {isDraftHeroState && (showDraftProjectPicker || draftThread?.group) ? (
                     <div className="absolute inset-x-0 bottom-full">
                       <div
                         // The dictation level pill floats in the same spot, so the headline steps up for it.
@@ -4320,6 +4320,7 @@ export default function ChatView(props: ChatViewProps) {
                         }
                       >
                         <DraftHeroHeadline
+                          groupOnly={!showDraftProjectPicker}
                           draftId={draftId}
                           activeProjectRef={activeProjectRef}
                           activeProjectTitle={activeProject?.title ?? null}

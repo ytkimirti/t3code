@@ -70,12 +70,14 @@ function identityKey(value: string) {
 }
 
 interface DraftHeroHeadlineProps {
+  readonly groupOnly: boolean;
   readonly draftId: DraftId | null;
   readonly activeProjectRef: ScopedProjectRef | null;
   readonly activeProjectTitle: string | null;
 }
 
 export function DraftHeroHeadline({
+  groupOnly,
   draftId,
   activeProjectRef,
   activeProjectTitle,
@@ -185,6 +187,15 @@ export function DraftHeroHeadline({
     return true;
   };
 
+  const groupLabel =
+    groupName === null || !sendsToGroup ? null : (
+      <p className="mt-2 flex max-w-full items-center justify-center gap-1.5 text-muted-foreground text-sm">
+        <ListTreeIcon aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 truncate">{gt`In group ${{ name: groupName }}`}</span>
+      </p>
+    );
+  if (groupOnly) return groupLabel;
+
   const projectSelector = shouldShowProjectMenu ? (
     <DraftHeroProjectPicker
       pickableGroups={pickableGroups}
@@ -271,12 +282,7 @@ export function DraftHeroHeadline({
           {isScratchDraft ? projectSelector : orStartWithoutProject}
         </p>
       )}
-      {groupName === null || !sendsToGroup ? null : (
-        <p className="mt-2 flex max-w-full items-center justify-center gap-1.5 text-muted-foreground text-sm">
-          <ListTreeIcon aria-hidden className="size-4 shrink-0" />
-          <span className="min-w-0 truncate">{gt`In group ${{ name: groupName }}`}</span>
-        </p>
-      )}
+      {groupLabel}
     </div>
   );
 }
