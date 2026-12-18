@@ -44,6 +44,7 @@ type SidebarContextProps = {
   setMobileSheetMounted: (mounted: boolean) => void;
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
+  showSidebarTrigger: boolean;
   toggleSidebar: () => void;
   /** Runs before the desktop sidebar collapses. */
   onCollapse: (listener: () => void) => () => void;
@@ -215,6 +216,8 @@ function SidebarProvider({
   storageKey?: string;
 }) {
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
+  const touch = useMediaQuery({ pointer: "coarse" });
+  const showSidebarTrigger = isMobile || touch;
   const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey));
   const { open, openMobile } = React.useSyncExternalStore(
     store.subscribe,
@@ -234,6 +237,7 @@ function SidebarProvider({
 
   const contextValue: SidebarContextProps = {
     isMobile,
+    showSidebarTrigger,
     open,
     openMobile,
     mobileSheetMounted,
@@ -257,7 +261,7 @@ function SidebarProvider({
             {
               "--sidebar-width": SIDEBAR_WIDTH,
               "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
-              "--workspace-titlebar-content-left": isMobile
+              "--workspace-titlebar-content-left": showSidebarTrigger
                 ? "calc(var(--workspace-controls-left) + var(--workspace-titlebar-control-size) + var(--workspace-titlebar-control-gap))"
                 : "max(var(--workspace-controls-left), var(--workspace-gutter-start))",
               ...style,

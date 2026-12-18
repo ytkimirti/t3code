@@ -84,6 +84,7 @@ import {
 } from "./chat/preparingComposerImages";
 import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
 import { useWorktreeSetup } from "./chat/useWorktreeSetup";
+import { flushSync } from "react-dom";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
@@ -2152,9 +2153,9 @@ export default function ChatView(props: ChatViewProps) {
           providerSubagentModels,
           reportedModelSelection,
         );
-  const showComposerContextStrip =
+  const [workspaceDraft, setWorkspaceDraft] = useState<typeof draftId>(null);
+  const mountComposerContextStrip =
     !embedded &&
-    (!isLocalDraftThread || isMobileViewport) &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,
@@ -2162,6 +2163,9 @@ export default function ChatView(props: ChatViewProps) {
       isGitRepo,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
     });
+  const showComposerContextStrip =
+    mountComposerContextStrip &&
+    (isMobileViewport || !isLocalDraftThread || workspaceDraft === draftId);
   const terminalShortcutLabelOptions = {
     context: {
       terminalFocus: true,
@@ -3265,6 +3269,11 @@ export default function ChatView(props: ChatViewProps) {
     threadFindActive: isThreadFindActive,
     composerRef,
     branchToolbarRef,
+    revealWorkspace: () => {
+      if (mountComposerContextStrip && !showComposerContextStrip) {
+        flushSync(() => setWorkspaceDraft(draftId));
+      }
+    },
     closeThreadFind: () => {
       if (activeThreadKey !== null) closeThreadFindIn(activeThreadKey);
       focusComposerStable();
@@ -4326,6 +4335,9 @@ export default function ChatView(props: ChatViewProps) {
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
+                          onFocusCapture={
+                            workspaceDraft === null ? undefined : () => setWorkspaceDraft(null)
+                          }
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}
                         >
@@ -4540,8 +4552,11 @@ export default function ChatView(props: ChatViewProps) {
                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                             className="relative z-0"
                           >
-                            {showComposerContextStrip && (
-                              <div className="pointer-events-auto">
+                            {mountComposerContextStrip && (
+                              <div
+                                hidden={!showComposerContextStrip}
+                                className="pointer-events-auto"
+                              >
                                 <BranchToolbar
                                   forceNewWorktree={multipleModelSelections !== null}
                                   ref={branchToolbarRef}

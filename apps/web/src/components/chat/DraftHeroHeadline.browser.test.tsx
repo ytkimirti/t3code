@@ -72,10 +72,10 @@ it("starting without a project moves focus to the newly mounted No project trigg
   });
 
   const startScratchButton = page.getByRole("button", { name: "or start without a project" });
-  await expect.element(page.getByRole("textbox", { name: /^Message/ })).toBeVisible();
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
   await expect.element(startScratchButton).not.toBeInTheDocument();
   expect(document.querySelector("[data-draft-project-trigger]")).toBeNull();
-  expect(document.querySelector('[data-slot="composer-context-strip"]')).toBeNull();
+  expect(document.querySelector('[data-slot="composer-context-strip"]')).not.toBeVisible();
 
   await page.viewport(390, 844);
   await expect.element(startScratchButton).toBeVisible();

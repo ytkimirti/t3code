@@ -44,7 +44,7 @@ describe("sidebar toggle shortcut", () => {
     await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed"));
   });
 
-  it("aligns the sidebar toggle icon with the sidebar icon column on Linux", async () => {
+  it("keeps the sidebar trigger aligned on mobile and out of the desktop title bar", async () => {
     await page.viewport(1280, 800);
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     document.documentElement.classList.add("wco");
@@ -66,9 +66,11 @@ describe("sidebar toggle shortcut", () => {
         </AppSidebarLayout>,
       );
 
-      const triggerIcon = screen.container.querySelector<SVGElement>(
-        '[data-sidebar="trigger"] svg',
-      )!;
+      const trigger = screen.getByRole("button", { name: "Toggle main sidebar" });
+      await expect.element(trigger).not.toBeInTheDocument();
+      await page.viewport(375, 800);
+      await expect.element(trigger).toBeVisible();
+      const triggerIcon = trigger.element().querySelector("svg")!;
       const footerIcon = screen.container.querySelector<SVGElement>('[data-testid="footer-icon"]')!;
 
       for (const fontSize of [16, 18]) {
@@ -82,17 +84,6 @@ describe("sidebar toggle shortcut", () => {
           );
         });
       }
-
-      document.documentElement.style.fontSize = "16px";
-      await page.viewport(375, 800);
-      await vi.waitFor(() => {
-        const mobileTriggerRect = triggerIcon.getBoundingClientRect();
-        const mobileFooterRect = footerIcon.getBoundingClientRect();
-        expect(mobileTriggerRect.left + mobileTriggerRect.width / 2).toBeCloseTo(
-          mobileFooterRect.left + mobileFooterRect.width / 2,
-          1,
-        );
-      });
     } finally {
       document.documentElement.classList.remove("wco");
       document.documentElement.style.fontSize = previousFontSize;

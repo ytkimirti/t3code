@@ -68,7 +68,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         />
       </div>
       {pillLabel ? (
-        <div className="relative z-10 flex min-w-0 items-center md:ml-[var(--workspace-controls-left)]">
+        <div className="relative z-10 flex min-w-0 items-center md:ml-[var(--workspace-titlebar-content-left)]">
           <Badge data-environment-identification="pill" size="sm" variant="secondary">
             {pillLabel}
           </Badge>

@@ -117,6 +117,7 @@ interface ChatShortcutsInput {
   /** Takes type-to-focus keys and the composer and branch toolbar chords. */
   readonly composerRef: ComposerHandleRef;
   readonly branchToolbarRef: { readonly current: BranchToolbarHandle | null };
+  readonly revealWorkspace?: () => void;
   readonly closeThreadFind: () => void;
   readonly commands: ChatShortcutCommands;
   /** Handles commands not in `commands`, such as project scripts. */
@@ -219,6 +220,15 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       input.fallback(command);
     if (!run) return;
     if (!inSideChatPane) popupOwners.delete(doc);
+    if (
+      !event.repeat &&
+      (command === "composer.host" ||
+        command === "composer.workspace" ||
+        command === "composer.branch" ||
+        command === "composer.previousWorktree")
+    ) {
+      input.revealWorkspace?.();
+    }
     const handled = run({ event, terminalFocusOwner });
     if (
       handled === false &&
