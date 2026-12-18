@@ -62,7 +62,7 @@ function ForkWebAppIcon({ url }: { url: string }) {
       {src === undefined ? null : (
         <img
           alt=""
-          className={loaded ? "size-4 shrink-0 rounded-sm object-contain" : "hidden"}
+          className={loaded ? "size-4 shrink-0 rounded-sm object-contain grayscale" : "hidden"}
           onError={() => setFailed((count) => count + 1)}
           onLoad={() => setLoaded(true)}
           src={src}

@@ -257,8 +257,9 @@ function SidebarProvider({
             {
               "--sidebar-width": SIDEBAR_WIDTH,
               "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
-              "--workspace-titlebar-content-left":
-                "calc(var(--workspace-controls-left) + var(--workspace-titlebar-control-size) + var(--workspace-titlebar-control-gap))",
+              "--workspace-titlebar-content-left": isMobile
+                ? "calc(var(--workspace-controls-left) + var(--workspace-titlebar-control-size) + var(--workspace-titlebar-control-gap))"
+                : "max(var(--workspace-controls-left), var(--workspace-gutter-start))",
               ...style,
             } as React.CSSProperties
           }

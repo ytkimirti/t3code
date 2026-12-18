@@ -41,6 +41,11 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 }));
 
 it("starting without a project moves focus to the newly mounted No project trigger", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1280, 800);
   const scratchProjectId = ProjectId.make("project-scratch");
   using _environment = installFakeEnvironment([], {
     extraProjects: [{ id: scratchProjectId, title: "scratch" }],
@@ -67,6 +72,12 @@ it("starting without a project moves focus to the newly mounted No project trigg
   });
 
   const startScratchButton = page.getByRole("button", { name: "or start without a project" });
+  await expect.element(page.getByRole("textbox", { name: /^Message/ })).toBeVisible();
+  await expect.element(startScratchButton).not.toBeInTheDocument();
+  expect(document.querySelector("[data-draft-project-trigger]")).toBeNull();
+  expect(document.querySelector('[data-slot="composer-context-strip"]')).toBeNull();
+
+  await page.viewport(390, 844);
   await expect.element(startScratchButton).toBeVisible();
   startScratchButton.element().focus();
   await userEvent.keyboard("{Enter}");
