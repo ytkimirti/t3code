@@ -1337,7 +1337,7 @@ describe("AcpRegistryAdapterV2", () => {
   it.live("only steers Freehand when it accepts concurrent prompts, never by restart", () =>
     Effect.gen(function* () {
       for (const supported of [true, false]) {
-        const { runtime } = yield* openClaudeReplaySession(
+        const { runtime, turnInput, outgoing, terminal } = yield* openClaudeReplaySession(
           [
             claudeFrames.open[0],
             {
@@ -1359,6 +1359,15 @@ describe("AcpRegistryAdapterV2", () => {
               type: "emit_inbound",
               frame: { kind: "response", method: "session/new", result: { sessionId: "freehand" } },
             },
+            claudeFrames.prompt(1)[0],
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "response",
+                method: "session/prompt",
+                result: { stopReason: "end_turn" },
+              },
+            },
           ],
           undefined,
           false,
@@ -1368,8 +1377,23 @@ describe("AcpRegistryAdapterV2", () => {
           ProviderInstanceId.make("freehand"),
         );
         const { turns } = runtime.providerSession.capabilities;
+        assert.equal(runtime.idleTimeoutMs, 15 * 60_000);
         assert.equal(turns.supportsActiveSteering, supported);
         assert.isFalse(turns.supportsSteeringByInterruptRestart);
+        yield* runtime.startTurn(turnInput(1, { continuation: !supported }));
+        assert.equal((yield* terminal).status, "completed");
+        while (true) {
+          const frame = (yield* Queue.take(outgoing)) as {
+            readonly method?: string;
+            readonly params?: { readonly _meta?: Record<string, unknown> };
+          };
+          if (frame.method !== "session/prompt") continue;
+          assert.equal(
+            frame.params?._meta?.["t3code.dev/interactive"],
+            supported ? true : undefined,
+          );
+          break;
+        }
       }
     }).pipe(Effect.provide(layerTest)),
   );
