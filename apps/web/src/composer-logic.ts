@@ -59,10 +59,11 @@ export function composerFollowUpBehavior(
   instanceId: string,
   preference: ClientSettings["followUpBehavior"],
   redirectApproval: boolean,
+  supportsActiveSteering = false,
 ): ClientSettings["followUpBehavior"] {
   if (redirectApproval) return "steer";
-  // Freehand handles a steer by cancelling the current attempt, including any running tool.
-  return instanceId === "freehand" ? "queue" : preference;
+  // Older servers implement a Freehand steer by cancelling the tool and restarting.
+  return instanceId === "freehand" && !supportsActiveSteering ? "queue" : preference;
 }
 
 export function composerRequiresModifier(

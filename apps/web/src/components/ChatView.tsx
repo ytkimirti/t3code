@@ -4383,6 +4383,12 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 phase={phase}
                                 canSteer={canSteer}
+                                supportsActiveSteering={
+                                  serverProjection?.providerSessions.find(
+                                    (session) =>
+                                      session.id === activeProviderThread?.providerSessionId,
+                                  )?.capabilities.turns.supportsActiveSteering === true
+                                }
                                 canInterrupt={canInterruptRunningThread}
                                 isSendBusy={
                                   (isSendBusy && !sendQueuesBehindSetup) ||

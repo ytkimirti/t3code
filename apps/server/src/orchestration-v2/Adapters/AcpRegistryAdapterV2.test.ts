@@ -209,6 +209,7 @@ const openClaudeReplaySession = Effect.fn("openClaudeReplaySession")(function* (
   agentId: string | Record<string, unknown> = "claude-acp",
   replacementEntries?: ReadonlyArray<unknown>,
   runtimeMode: "approval-required" | "full-access" = "approval-required",
+  instanceId = ProviderInstanceId.make("claude-lifecycle"),
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -248,7 +249,6 @@ const openClaudeReplaySession = Effect.fn("openClaudeReplaySession")(function* (
         offers.push(request);
       }).pipe(Effect.andThen(Queue.offer(offered, undefined)), Effect.asVoid),
   };
-  const instanceId = ProviderInstanceId.make("claude-lifecycle");
   const outgoing = yield* Queue.unbounded<unknown>();
   let onTermination: NonNullable<
     AcpSessionRuntime.AcpSessionRuntimeOptions["onTermination"]
@@ -1331,6 +1331,46 @@ describe("AcpRegistryAdapterV2", () => {
       const terminal = completed.at(-1)!;
       if (terminal.type !== "turn.terminal") throw new Error("Missing fallback terminal");
       assert.equal(terminal.status, "completed");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("only steers Freehand when it accepts concurrent prompts, never by restart", () =>
+    Effect.gen(function* () {
+      for (const supported of [true, false]) {
+        const { runtime } = yield* openClaudeReplaySession(
+          [
+            claudeFrames.open[0],
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "response",
+                method: "initialize",
+                result: {
+                  protocolVersion: 1,
+                  agentCapabilities: supported
+                    ? { _meta: { "t3code.dev/promptSteering": true } }
+                    : {},
+                  authMethods: [],
+                },
+              },
+            },
+            claudeFrames.open[2],
+            {
+              type: "emit_inbound",
+              frame: { kind: "response", method: "session/new", result: { sessionId: "freehand" } },
+            },
+          ],
+          undefined,
+          false,
+          { source: "local", commandPath: "freehand" },
+          undefined,
+          "full-access",
+          ProviderInstanceId.make("freehand"),
+        );
+        const { turns } = runtime.providerSession.capabilities;
+        assert.equal(turns.supportsActiveSteering, supported);
+        assert.isFalse(turns.supportsSteeringByInterruptRestart);
+      }
     }).pipe(Effect.provide(layerTest)),
   );
 
