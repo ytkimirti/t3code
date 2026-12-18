@@ -75,7 +75,11 @@ it("starting without a project moves focus to the newly mounted No project trigg
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
   await expect.element(startScratchButton).not.toBeInTheDocument();
   expect(document.querySelector("[data-draft-project-trigger]")).toBeNull();
-  expect(document.querySelector('[data-slot="composer-context-strip"]')).not.toBeVisible();
+  await vi.waitFor(() => {
+    const strip = document.querySelector('[data-slot="composer-context-strip"]');
+    expect(strip).toBeInTheDocument();
+    expect(strip).not.toBeVisible();
+  });
 
   await page.viewport(390, 844);
   await expect.element(startScratchButton).toBeVisible();

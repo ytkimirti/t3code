@@ -2153,6 +2153,7 @@ export default function ChatView(props: ChatViewProps) {
           providerSubagentModels,
           reportedModelSelection,
         );
+  const showTouchControls = isMobileViewport || isCoarsePointer;
   const [workspaceDraft, setWorkspaceDraft] = useState<typeof draftId>(null);
   const mountComposerContextStrip =
     !embedded &&
@@ -2165,7 +2166,7 @@ export default function ChatView(props: ChatViewProps) {
     });
   const showComposerContextStrip =
     mountComposerContextStrip &&
-    (isMobileViewport || !isLocalDraftThread || workspaceDraft === draftId);
+    (showTouchControls || !isLocalDraftThread || workspaceDraft === draftId);
   const hideWorkspace = workspaceDraft === null ? undefined : () => setWorkspaceDraft(null);
   const terminalShortcutLabelOptions = {
     context: {
@@ -3317,7 +3318,10 @@ export default function ChatView(props: ChatViewProps) {
           (env) => env.environmentId === currentId,
         );
         const next = logicalProjectEnvironments[(index + 1) % logicalProjectEnvironments.length];
-        if (next) onEnvironmentChangeStable(next.environmentId);
+        if (next) {
+          setWorkspaceDraft(draftId);
+          onEnvironmentChangeStable(next.environmentId);
+        }
       },
       "thread.steerQueuedMessage": ({ event }) => {
         if (event.isComposing || event.keyCode === 229) return false;
@@ -3987,7 +3991,7 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
-      showTerminalControl={false}
+      showTerminalControl={showTouchControls}
       showThreadPanelControl={threadPanelAvailable && !inlineRightPanelOwnsTitleBar}
     />
   );
@@ -4304,7 +4308,7 @@ export default function ChatView(props: ChatViewProps) {
                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
                 >
                   {isDraftHeroState &&
-                  (isMobileViewport || !activeProject || activeProjectIsScratch) ? (
+                  (showTouchControls || !activeProject || activeProjectIsScratch) ? (
                     <div className="absolute inset-x-0 bottom-full">
                       <div
                         // The dictation level pill floats in the same spot, so the headline steps up for it.
