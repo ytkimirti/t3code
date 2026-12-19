@@ -1,4 +1,9 @@
-import { ArrowLeftIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  CalendarClockIcon,
+  ChartNoAxesColumnIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -143,14 +148,24 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/usage" });
   };
 
+  const handleScheduledTasksClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/settings/scheduled-tasks" });
+  };
+
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
   };
 
   return (
-    // Keep room for undo and updates at the minimum sidebar width.
-    <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
+    // Keep room for undo and host warnings at the minimum sidebar width.
+    <SidebarMenu
+      className={cn(
+        "flex-row items-center @max-[14.5rem]:[&_[data-size=icon]]:max-w-6",
+        "@max-[17rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6 @max-[13.5rem]:has-[[data-host-pressure]]:[&>li:not(:last-child)]:-me-1",
+      )}
+    >
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -196,6 +211,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               icon={<ChartNoAxesColumnIcon />}
               label={gt`Usage`}
               onClick={handleUsageClick}
+            />
+          ) : null}
+          {!hiddenEntries.includes("scheduledTasks") ? (
+            <SidebarUtilityItem
+              icon={<CalendarClockIcon />}
+              label={gt`Scheduled tasks`}
+              onClick={handleScheduledTasksClick}
             />
           ) : null}
           <ForkWebAppSidebarItem />
