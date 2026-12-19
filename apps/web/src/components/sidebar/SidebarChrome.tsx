@@ -150,7 +150,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
 
   const handleScheduledTasksClick = () => {
     closeMobileSidebar();
-    void navigate({ to: "/settings/scheduled-tasks" });
+    void navigate({ to: "/scheduled-tasks" });
   };
 
   const handleBackClick = () => {

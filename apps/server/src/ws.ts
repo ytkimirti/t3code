@@ -3960,8 +3960,8 @@ const layerWsRpc = (
           [WS_METHODS.workflowsSaveDefinition]: (input) =>
             workflowDefinitions.save(input.name, input.source),
           [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
-          [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
-            scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
+          [WS_METHODS.scheduledTasksSubscribe]: (input) =>
+            scheduledTasks.subscribeList(input).pipe(Stream.map(withVisibleWebhookUrls)),
           [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
           [WS_METHODS.scheduledTasksSetEnabled]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
