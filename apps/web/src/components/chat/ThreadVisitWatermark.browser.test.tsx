@@ -95,5 +95,15 @@ it("does not mark a run that finishes in a background window as seen", async () 
   document.dispatchEvent(new Event("visibilitychange"));
   window.dispatchEvent(new Event("focus"));
 
+  vi.advanceTimersByTime(4_999);
+  expect(visitedThreadIds()).toEqual(["c"]);
+  focused = false;
+  window.dispatchEvent(new Event("blur"));
+  vi.advanceTimersByTime(6_000);
+  focused = true;
+  window.dispatchEvent(new Event("focus"));
+  vi.advanceTimersByTime(4_999);
+  expect(visitedThreadIds()).toEqual(["c"]);
+  vi.advanceTimersByTime(1);
   expect(visitedThreadIds()).toEqual(["c", "c"]);
 });

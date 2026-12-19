@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  ProviderInstanceId,
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
@@ -31,6 +32,7 @@ import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRe
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
 import {
+  CODEX_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
   answerRpc,
@@ -102,6 +104,8 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   ]);
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
+
+vi.mock(import("~/env"), async (original) => ({ ...(await original()), isMacDesktop: true }));
 
 // Null runs the real compression; a test sets it to hold an image in preparation.
 const compression = vi.hoisted(() => ({ gate: null as Promise<void> | null }));
@@ -559,6 +563,85 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
       expect.objectContaining({ manualContinuationOfRunId: interruptedRun.id }),
     ),
   );
+});
+
+it("cites with the keyboard and sends one voice clip with the comment before wrapping", async () => {
+  await page.viewport(1400, 900);
+  const model = { instanceId: ProviderInstanceId.make("freehand"), model: "gpt-6.3-astra" };
+  const last = threadWithHistory("read-z", 2, model);
+  const first = threadWithHistory("read-a", 1, model);
+  using _environment = installFakeEnvironment([first, last], {
+    acceptCommands: true,
+    settings: { providerInstances: { freehand: { driver: "acpRegistry", enabled: true } } },
+    providers: [
+      {
+        ...CODEX_PROVIDER,
+        instanceId: model.instanceId,
+        driver: "acpRegistry",
+        models: [{ ...CODEX_PROVIDER.models[0], slug: model.model, name: "Astra" }],
+      },
+    ],
+  });
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  using _uploads = acceptAttachmentUploads();
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${last.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await expect.element(page.getByText(`Answer 1 for ${last.id}.`).first()).toBeVisible();
+  const select = () => userEvent.keyboard("{Control>}{Shift>}v{/Shift}{/Control}");
+  await select();
+  await vi.waitFor(() => expect(document.getSelection()?.toString()).toContain("The width"));
+  await userEvent.keyboard("k");
+  expect(document.getSelection()?.toString()).toContain("ran the tests");
+  await userEvent.keyboard("j{Escape}");
+  await expect.element(editor).toHaveFocus();
+  await select();
+  await userEvent.keyboard("kkk{Shift>}l{/Shift}{Enter}");
+  await expect.element(page.getByLabelText("Comment on selected text")).toHaveFocus();
+  await insertText("keep this point");
+  const context = new AudioContext();
+  const oscillator = context.createOscillator();
+  const output = context.createMediaStreamDestination();
+  oscillator.connect(output);
+  oscillator.start();
+  await context.resume();
+  await using _audio = {
+    async [Symbol.asyncDispose]() {
+      oscillator.stop();
+      await context.close();
+    },
+  };
+  using _mic = vi
+    .spyOn(navigator.mediaDevices, "getUserMedia")
+    .mockImplementation(async () => output.stream.clone());
+  const hold = new KeyboardEvent("keydown", { key: "F18", bubbles: true, cancelable: true });
+  document.activeElement?.dispatchEvent(hold);
+  expect(hold.defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(_mic).toHaveBeenCalledTimes(1));
+  await expect.element(page.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
+  await userEvent.keyboard("{Meta>}/{/Meta}");
+  window.dispatchEvent(new KeyboardEvent("keyup", { key: "F18" }));
+  await vi.waitFor(
+    () => {
+      const sent = dispatchedCommands().filter((command) => command.type === "message.dispatch");
+      expect(sent).toHaveLength(1);
+      expect(collectAssistantCitations(sent[0]!.text)[0]?.citation.comment).toBe("keep this point");
+      expect(sent[0]?.text).toContain(".wav");
+      expect(collectAssistantCitations(sent[0]!.text)[0]?.citation.text.trim()).toBe(
+        `1 for ${last.id}.`,
+      );
+    },
+    { timeout: 4000 },
+  );
+  await vi.waitFor(() => expect(router.state.location.pathname).toContain(first.id));
 });
 
 it("offers only Cite on selected text and puts the passage in the composer", async () => {

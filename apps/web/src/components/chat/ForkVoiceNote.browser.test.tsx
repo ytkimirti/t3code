@@ -36,6 +36,7 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
     .spyOn(navigator.mediaDevices, "getUserMedia")
     .mockImplementation(async () => output.stream.clone());
   const attach = vi.fn(async (_file: File, _target: unknown) => {});
+  const sendNext = vi.fn();
   const background = vi.fn(async (_file: File) => {});
   const view = (draft: string, enabled = true) => (
     <>
@@ -43,12 +44,14 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
         ownsShortcut={() => false}
         enabled
         draftTarget={DraftId.make("main")}
+        onSendNext={sendNext}
         onAttach={background}
       />
       <ForkVoiceNote
         ownsShortcut={() => true}
         enabled={enabled}
         draftTarget={DraftId.make(draft)}
+        onSendNext={sendNext}
         onAttach={attach}
       />
     </>
@@ -195,6 +198,35 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
     attach.mock.calls[5]![0].name.slice(-16, -4),
   );
   store.removeImage(region.target, "region");
+  const slash = (key: string) =>
+    !window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key,
+        code: "Slash",
+        metaKey: true,
+        cancelable: true,
+      }),
+    );
+  expect(slash("/")).toBe(false);
+  expect(sendNext).not.toHaveBeenCalled();
+  for (const typed of ["/", "."]) {
+    await start("F18");
+    const pending = readVoiceSnapShot("shot")!;
+    expect(slash(typed)).toBe(true);
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "F18" }));
+    expect(pendingDraftWork.has("elsewhere")).toBe(true);
+    pending.settled();
+    await vi.waitFor(() => expect(sendNext).toHaveBeenCalledTimes(typed === "/" ? 1 : 2));
+    expect(sendNext).toHaveBeenLastCalledWith(attach.mock.calls.at(-1)![0], "elsewhere");
+    expect(pendingDraftWork.has("elsewhere")).toBe(false);
+  }
+  await start("F18");
+  const waiting = readVoiceSnapShot("waiting")!;
+  slash("/");
+  await screen.rerender(view("changed"));
+  waiting.settled();
+  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(9));
+  expect(sendNext).toHaveBeenCalledTimes(2);
   expect(mic).toHaveBeenCalled();
   expect(background).not.toHaveBeenCalled();
 });

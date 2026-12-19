@@ -233,6 +233,7 @@ function run(
 }
 
 export interface FakeThread {
+  readonly unread?: true;
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
   /** Makes this a subagent the provider started under that thread, which takes no messages. */
@@ -330,7 +331,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     archivedAt: null,
     settledOverride: thread.olderSettled ? "settled" : null,
     settledAt: thread.olderSettled ? AT : null,
-    lastVisitedAt: AT,
+    lastVisitedAt: thread.unread ? DateTime.subtract(AT, { seconds: 60 }) : AT,
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
   };
@@ -370,7 +371,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       archivedAt: null,
       settledOverride: shell.settledOverride,
       settledAt: shell.settledAt,
-      lastVisitedAt: AT,
+      lastVisitedAt: thread.unread ? DateTime.subtract(AT, { seconds: 60 }) : AT,
       deletedAt: thread.deleted ? AT : null,
     },
     runs: [...thread.runs],

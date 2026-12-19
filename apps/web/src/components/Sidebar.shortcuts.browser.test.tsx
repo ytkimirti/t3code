@@ -34,6 +34,8 @@ vi.mock(import("~/state/server"), async (original) => {
   const keybindings = compileResolvedKeybindingsConfig([
     { key: "mod+shift+]", command: "thread.next", when: "!previewFocus && !previewOpen" },
     { key: "mod+1", command: "thread.jump.1", when: "!previewFocus" },
+    { key: "ctrl+shift+u", command: "thread.nextUnread", when: "isMac" },
+    { key: "mod+shift+u", command: "thread.nextUnread" },
     { key: "ctrl+e", command: "thread.next", when: "!terminalFocus" },
     { key: "ctrl+q", command: "thread.previous", when: "!terminalFocus" },
   ]);
@@ -44,7 +46,7 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
   const first = threadWithHistory("thread-a", 1);
   const second = threadWithHistory("thread-b", 1);
   const third = threadWithHistory("thread-c", 1);
-  const threads = [first, second, third];
+  const threads = [first, second, { ...third, unread: true as const }];
   using _environment = installFakeEnvironment(threads);
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   __setClientSettingsForTests({
@@ -60,6 +62,12 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
     router: false,
   });
   const composer = page.getByTestId("composer-editor");
+  for (const modifier of ["Control", "Meta"]) {
+    await userEvent.click(composer);
+    await userEvent.keyboard(`{${modifier}>}{Shift>}u{/Shift}{/${modifier}}`);
+    await vi.waitFor(() => expect(router.history.location.pathname).toBe(path(third.id)));
+    await router.navigate({ to: path(first.id) });
+  }
   await userEvent.click(composer);
   await userEvent.keyboard("{Control>}e{/Control}");
   await vi.waitFor(() => expect(router.history.location.pathname).toBe(path(second.id)));

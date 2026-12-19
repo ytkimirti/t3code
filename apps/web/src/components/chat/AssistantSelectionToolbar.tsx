@@ -34,6 +34,7 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { Button } from "../ui/button";
 import { usePortalContainer } from "../ui/portal-container";
+import { installReplySelection } from "./forkReplySelection";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 
 export function AssistantSelectionToolbar({
@@ -72,6 +73,29 @@ export function AssistantSelectionToolbar({
   const gt = useGT();
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
+  const citeKeyboardSelection = useEffectEvent(() => {
+    if (!viewport || !onCite) return;
+    const captured = captureAssistantTextSelection(viewport, view.getSelection());
+    const id = captured?.source.dataset.assistantCitationSource;
+    if (!captured || !id || captured.selector.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH)
+      return;
+    if (
+      onCite(
+        { version: 1, ...threadRef, messageId: MessageId.make(id), ...captured.selector },
+        { source: captured.source, range: captured.range, viewport },
+      )
+    ) {
+      view.getSelection()?.removeAllRanges();
+      actionsRef.current?.cancel();
+      setSelection(null);
+    }
+  });
+  const canCite = Boolean(onCite);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scopes keyboard selection to this visible timeline and its owner document
+  useEffect(() => {
+    if (!viewport || backgroundThread || hiddenThread || !canCite) return;
+    return installReplySelection(viewport, () => citeKeyboardSelection());
+  }, [viewport, backgroundThread, hiddenThread, canCite]);
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     const toolbar = toolbarRef.current;
     if (!toolbar || event.isComposing || event.defaultPrevented) return;

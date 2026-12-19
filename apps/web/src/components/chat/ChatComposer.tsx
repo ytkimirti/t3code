@@ -205,6 +205,7 @@ import {
 } from "./ComposerSpeechButton";
 import { isInSideChatPane } from "../../lib/sideChatPane";
 import { isSideChatShortcutTarget } from "./useChatShortcuts";
+import { isMacDesktop } from "~/env";
 import { ForkVoiceNote } from "./ForkVoiceNote";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
@@ -5346,7 +5347,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               message={providerInputSubmissionError?.message ?? composerSubmissionError}
             />
 
-            {!hiddenThread && window.desktopBridge?.getClientPlatform() === "darwin" ? (
+            {!hiddenThread && isMacDesktop ? (
               <ForkVoiceNote
                 ownsShortcut={ownsComposerShortcut}
                 draftTarget={composerDraftTarget}
@@ -5360,6 +5361,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   selectedModelSelection.instanceId === "freehand" &&
                   selectedModelSelection.model === "gpt-6.3-astra"
                 }
+                onSendNext={(file, target) => {
+                  if (
+                    composerMountedRef.current &&
+                    attachmentTargetKey === composerTargetKey(target) &&
+                    !isEditingQueuedMessage &&
+                    getComposerDraft(target)?.files.some((entry) => entry.file === file)
+                  )
+                    submitComposer(undefined, undefined, "voice-next");
+                }}
                 onAttach={async (file, target) => {
                   // The original editor may have been replaced by a question or another chat.
                   if (
@@ -5384,7 +5394,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     if (!committedIds.length) throw new Error("Voice note not attached");
                     return;
                   }
-                  const result = await stageComposerAttachments([file]);
+                  const result = await flushSync(() => stageComposerAttachments([file]));
                   if (!result.staged) throw new Error("Voice note not attached");
                   if (
                     !result.inserted &&

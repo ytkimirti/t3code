@@ -1,9 +1,12 @@
 import { useAtomMount } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
 import { type ScopedThreadRef } from "@t3tools/contracts";
+import { use } from "react";
+import { HiddenThreadContext } from "./backgroundThread";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../../connection/catalog";
@@ -45,17 +48,39 @@ function threadVisitTrackerFor(view: Window) {
     const activity = getDocumentActivity(view);
     return activity.visible && activity.focused;
   };
+  const viewingAtom = Atom.make((get) => {
+    get.addFinalizer(subscribeDocumentActivity(() => get.setSelf(isViewed()), view));
+    return isViewed();
+  }).pipe(Atom.withLabel("document-viewed"));
+  // Count uninterrupted foreground time for this result, independent of shell updates.
+  const readCompletion = Atom.family((_id: string) =>
+    Atom.make((get) => {
+      if (!get(viewingAtom)) return false;
+      const timer = view.setTimeout(() => get.setSelf(true), 5000);
+      get.addFinalizer(() => view.clearTimeout(timer));
+      return false;
+    }).pipe(Atom.setIdleTTL(0)),
+  );
+  const visitShell = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const shell = get(wakeAwareVisitShell(key));
+      if (
+        shell &&
+        hasUnseenCompletion(shell) &&
+        !get(readCompletion(`${key}:${shell.latestRun?.completedAt}`))
+      )
+        return null;
+      return shell;
+    }).pipe(Atom.setIdleTTL(0)),
+  );
   const tracker = createThreadVisitTracker({
     threadOpens,
-    threadShellAtom: (ref) => wakeAwareVisitShell(threadKey(ref)),
+    threadShellAtom: (ref) => visitShell(threadKey(ref)),
     sessionGenerationAtom: environmentCatalog.sessionGenerationAtom,
     visit: threadEnvironment.visit,
     markLocalVisit: (ref, visitedAt) =>
       useUiStateStore.getState().markThreadVisited(scopedThreadKey(ref), visitedAt),
-    viewingAtom: Atom.make((get) => {
-      get.addFinalizer(subscribeDocumentActivity(() => get.setSelf(isViewed()), view));
-      return isViewed();
-    }).pipe(Atom.withLabel("document-viewed")),
+    viewingAtom,
   });
   threadVisitTrackers.set(view, tracker);
   return tracker;
@@ -65,7 +90,8 @@ function threadVisitTrackerFor(view: Window) {
 // shell's updatedAt, which ticks while a run streams. The tracker subscribes to
 // it outside React, so ChatView keeps reading the quiet shell.
 export function ThreadVisitWatermark(props: { readonly threadRef: ScopedThreadRef }) {
-  useAtomMount(threadVisitTrackerFor(useOwnerWindow())(props.threadRef));
+  const hidden = use(HiddenThreadContext);
+  useAtomMount(threadVisitTrackerFor(useOwnerWindow())(hidden ? null : props.threadRef));
   useThreadHtmlPreviewTheme(props.threadRef);
   return null;
 }

@@ -95,6 +95,7 @@ type Note = {
   startedAt: number | null;
   saving?: boolean;
   finish: () => void;
+  sendNext: () => void;
   cancel: () => void;
 };
 
@@ -176,20 +177,26 @@ function RecordingPill({ note, level }: { note: Note; level: number }) {
 export function ForkVoiceNote({
   draftTarget,
   onAttach,
+  onSendNext,
   ownsShortcut,
   enabled,
 }: {
   draftTarget: ComposerThreadTarget;
   enabled: boolean;
   ownsShortcut: () => boolean;
+  onSendNext: (file: File, target: ComposerThreadTarget) => void;
   onAttach: (file: File, target: ComposerThreadTarget) => Promise<void>;
 }) {
   const view = useOwnerWindow();
   const draftKey = composerTargetKey(draftTarget);
   const readTarget = useStableCallback(() => draftTarget);
-  const canStart = useStableCallback(
-    () => enabled && ownsShortcut() && !view.document.querySelector('[aria-modal="true"]'),
-  );
+  const canStart = useStableCallback(() => {
+    if (!enabled || !ownsShortcut()) return false;
+    const modal = view.document.querySelector('[aria-modal="true"]');
+    const comment = view.document.activeElement?.closest("[data-citation-comment-editor]");
+    return !modal || (comment != null && modal.contains(comment));
+  });
+  const sendNext = useStableCallback(onSendNext);
   const attach = useStableCallback(onAttach);
   const resolve = useMessages();
   const translate = useStableCallback((text: MarkedText) => resolveMarkedText(text, resolve));
@@ -218,7 +225,16 @@ export function ForkVoiceNote({
         return;
       interruptTimer = window.setTimeout(() => current?.cancel(), 350);
     };
+    let mounted = true;
     const start = (locked: boolean) => {
+      // Save through the citation editor before attachment insertion moves focus into the prompt.
+      const comment = view.document.activeElement?.closest("[data-citation-comment-editor]");
+      if (comment) {
+        const save = comment.querySelector<HTMLButtonElement>("[data-citation-save]");
+        if (!save || save.disabled || comment.querySelector("textarea[readonly]")) return;
+        save.click();
+      }
+      let submit = false;
       const target = readTarget();
       const clip = new Date().toISOString().slice(11, 23).replaceAll(":", "-");
       const abort = new AbortController();
@@ -277,10 +293,13 @@ export function ForkVoiceNote({
           names.set(id, `Screenshot ${offset.toFixed(1)}s into Voice-${clip}.${ext}`);
           offsets.push(offset);
         }
-        await attach(voiceFile(samples, clip, offsets), target);
+        const file = voiceFile(samples, clip, offsets);
+        await attach(file, target);
+        if (signal.aborted) return;
         // A cancelled or rejected note leaves ordinary screenshots, never dangling timestamps.
-        if (!signal.aborted) useComposerDraftStore.getState().renameImages(target, names);
+        useComposerDraftStore.getState().renameImages(target, names);
         cancel();
+        if (submit && mounted && canStart()) sendNext(file, target);
       };
       const finish = () => {
         if (current?.saving || signal.aborted) return;
@@ -306,7 +325,11 @@ export function ForkVoiceNote({
       });
       const { recorder } = capture;
       pendingDraftWork.begin(draftKey);
-      current = { locked, startedAt: null, cancel, finish };
+      const finishAndSend = () => {
+        submit = true;
+        finish();
+      };
+      current = { locked, startedAt: null, cancel, finish, sendNext: finishAndSend };
       recording = current;
       if (locked) listenForStop(signal);
       setNote(current);
@@ -329,7 +352,7 @@ export function ForkVoiceNote({
             };
           });
           limitTimer = window.setTimeout(finish, limit * 1_000);
-          current = { locked, startedAt: Date.now(), cancel, finish };
+          current = { locked, startedAt: Date.now(), cancel, finish, sendNext: finishAndSend };
           setNote(current);
         })
         .catch(() =>
@@ -341,6 +364,24 @@ export function ForkVoiceNote({
         );
     };
     const down = (event: KeyboardEvent) => {
+      // Karabiner holds Command with F18. Slash is the same physical key on Turkish Q.
+      if (
+        current &&
+        event.metaKey &&
+        event.code === "Slash" &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        !event.isComposing
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!event.repeat && !current.saving && current.startedAt !== null) {
+          clearInterrupt();
+          current.sendNext();
+        }
+        return;
+      }
       if (current && event.key === "Escape") {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -411,6 +452,7 @@ export function ForkVoiceNote({
     view.addEventListener("keyup", up, true);
     view.addEventListener("blur", blur);
     return () => {
+      mounted = false;
       window.removeEventListener("fork:voice", background);
       view.removeEventListener("keydown", down, true);
       view.removeEventListener("keyup", up, true);
@@ -419,7 +461,7 @@ export function ForkVoiceNote({
       if (current?.saving) setNote(null);
       else current?.cancel();
     };
-  }, [draftKey, readTarget, attach, canStart, translate, view]);
+  }, [draftKey, readTarget, attach, sendNext, canStart, translate, view]);
 
   if (!note) return null;
   return (
