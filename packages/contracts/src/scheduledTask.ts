@@ -14,6 +14,7 @@ import {
 import { ModelSelection } from "./modelSelection.ts";
 import {
   OrchestrationV2Actor,
+  OrchestrationV2RunStatus,
   OrchestrationV2CreationSource,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
 } from "./orchestrationV2.ts";
@@ -312,10 +313,26 @@ export const reportedScheduledRunStatus = (
         ? "running"
         : "succeeded";
 
-export const ScheduledTaskListInput = Schema.Struct({});
+export const ScheduledTaskListInput = Schema.Struct({
+  includeRecentRuns: Schema.optionalKey(Schema.Boolean),
+});
 export type ScheduledTaskListInput = typeof ScheduledTaskListInput.Type;
 
+const ScheduledTaskHistoryEntry = Schema.Struct({
+  taskId: ScheduledTaskId,
+  threadId: ThreadId,
+  threadTitle: Schema.String,
+  projectId: ProjectId,
+  sentAt: IsoDateTime,
+  status: OrchestrationV2RunStatus,
+  completedAt: Schema.NullOr(IsoDateTime),
+});
+export type ScheduledTaskHistoryEntry = typeof ScheduledTaskHistoryEntry.Type;
+
 export const ScheduledTaskListResult = Schema.Struct({
+  /** Only the workspace asks for history. Older servers return just the tasks. */
+  recentRuns: Schema.optionalKey(ForwardCompatibleArray(ScheduledTaskHistoryEntry)),
+  moreRuns: Schema.optionalKey(Schema.Boolean),
   tasks: ForwardCompatibleArray(ScheduledTask),
   /** The server's IANA zone for fixed-time schedules. Absent from older servers. */
   timeZone: Schema.optional(TrimmedNonEmptyString),

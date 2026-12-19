@@ -66,6 +66,7 @@ import {
   ArrowLeftIcon,
   BotIcon,
   BugIcon,
+  CalendarClockIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -2075,6 +2076,17 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:scheduled-tasks",
+    title: gt`Scheduled tasks`,
+    searchTerms: ["schedule", "automation", "cron", "runs"],
+    icon: <CalendarClockIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/scheduled-tasks" });
+    },
+  });
 
   actionItems.push({
     kind: "action",

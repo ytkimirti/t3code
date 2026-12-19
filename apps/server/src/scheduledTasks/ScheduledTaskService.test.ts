@@ -967,6 +967,17 @@ it.effect("a one-time task is removed once its turn completes", () =>
       });
       yield* Fiber.join(gone);
       assert.lengthOf((yield* service.list()).tasks, 0);
+      const history = service.subscribeList({ includeRecentRuns: true }).pipe(Stream.runHead);
+      assert.isUndefined(
+        Option.getOrThrow(yield* service.subscribeList().pipe(Stream.runHead)).recentRuns,
+      );
+      const snapshot = Option.getOrThrow(yield* history);
+      assert.deepEqual(
+        snapshot.recentRuns?.map((row) => [row.taskId, row.threadId, row.status]),
+        [[task.id, threadId, "completed"]],
+      );
+      yield* TestClock.adjust("8 days");
+      assert.deepEqual(Option.getOrThrow(yield* history).recentRuns, []);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

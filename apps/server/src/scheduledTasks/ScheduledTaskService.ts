@@ -18,6 +18,8 @@ import {
   type ScheduledTaskWebhookDeliveryOutcome,
   type ScheduledTaskWebhookFilter,
   type ScheduledTaskListResult,
+  type ScheduledTaskHistoryEntry,
+  type ScheduledTaskListInput,
   type ScheduledTaskMutationResult,
   type ScheduledTaskRunNowInput,
   type ScheduledTaskRunNowResult,
@@ -301,7 +303,9 @@ export class ScheduledTaskService extends Context.Service<
     readonly findSettled: (
       id: ScheduledTaskId,
     ) => Effect.Effect<ScheduledTask | null, ScheduledTaskError>;
-    readonly subscribeList: () => Stream.Stream<ScheduledTaskListResult, ScheduledTaskError>;
+    readonly subscribeList: (
+      input?: ScheduledTaskListInput,
+    ) => Stream.Stream<ScheduledTaskListResult, ScheduledTaskError>;
     readonly upsert: (
       input: ScheduledTaskUpsertInput,
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
@@ -2001,14 +2005,36 @@ export const layer = Layer.effect(
         Effect.mapError((cause) => taskError("Could not list schedule tasks.", { cause })),
       );
 
-    const subscribeList: ScheduledTaskService["Service"]["subscribeList"] = () =>
+    const readWorkspace = Effect.fn("ScheduledTaskService.readWorkspace")(function* () {
+      const snapshot = yield* list();
+      const since = iso(DateTime.subtract(yield* DateTime.now, { days: 7 }));
+      const limit = 500;
+      // The message id prefix is an indexed range. Follow its current run, including steers
+      // promoted out of the queue, even when the one-time schedule has already been removed.
+      const rows = yield* sql<ScheduledTaskHistoryEntry>`
+        SELECT json_extract(m.payload_json, '$.scheduledTaskId') AS taskId,
+               m.thread_id AS threadId, t.title AS threadTitle, t.project_id AS projectId,
+               m.created_at AS sentAt, r.status, r.completed_at AS completedAt
+        FROM orchestration_v2_projection_messages m
+        JOIN orchestration_v2_projection_threads t ON t.thread_id = m.thread_id
+        JOIN orchestration_v2_projection_runs r ON r.run_id = m.run_id AND r.thread_id = m.thread_id
+        WHERE m.message_id GLOB 'scheduled-task-message:*' AND m.role = 'user'
+          AND m.created_at >= ${since} AND t.deleted_at IS NULL
+          AND json_valid(m.payload_json) AND json_extract(m.payload_json, '$.scheduledTaskId') IS NOT NULL
+        ORDER BY m.created_at DESC, m.message_id DESC LIMIT ${limit + 1}
+      `.pipe(Effect.mapError((cause) => taskError("Could not load scheduled runs.", { cause })));
+      return { ...snapshot, recentRuns: rows.slice(0, limit), moreRuns: rows.length > limit };
+    });
+
+    const subscribeList: ScheduledTaskService["Service"]["subscribeList"] = (input) =>
       Stream.unwrap(
         Effect.gen(function* () {
+          const read = input?.includeRecentRuns ? readWorkspace : list;
           // Subscribe before reading to buffer concurrent changes.
           const subscription = yield* PubSub.subscribe(changesPubSub);
           return Stream.concat(
-            Stream.fromEffect(list()),
-            Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => list())),
+            Stream.fromEffect(read()),
+            Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => read())),
           );
         }),
       );
