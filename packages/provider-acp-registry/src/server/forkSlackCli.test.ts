@@ -5,7 +5,7 @@ import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
-import type { AcpAdapterV2ExtensionContext } from "@t3tools/provider-acp/server/adapter";
+import type { AcpAdapterExtensionContext } from "@t3tools/provider-acp/server/adapter";
 import { openSlackCli, registerSlackCli, runSlackRequest } from "./forkSlackCli.ts";
 
 const command = NodeURL.fileURLToPath(new URL("../../../../scripts/slack.mjs", import.meta.url));
@@ -13,7 +13,7 @@ const backend = () => ({ guard: vi.fn(async () => true), post: vi.fn(async () =>
 const ack = () => Effect.void;
 const draft = JSON.stringify({ action: "send", channel_id: "C1", text: "draft" });
 const ask =
-  (answer: string | null): AcpAdapterV2ExtensionContext["requestUserInput"] =>
+  (answer: string | null): AcpAdapterExtensionContext["requestUserInput"] =>
   ({ questions }) =>
     Effect.succeed({
       answers: answer === null ? null : { [questions[0]!.id]: answer },
@@ -26,7 +26,7 @@ describe("Freehand Slack CLI", () => {
     const acknowledged = vi.fn(ack);
     const cli = await openSlackCli(acknowledged, fake);
     try {
-      const runtime = {} as AcpAdapterV2ExtensionContext["runtime"];
+      const runtime = {} as AcpAdapterExtensionContext["runtime"];
       cli.attach(runtime);
       const requestUserInput = vi.fn(ask("edited\nmessage"));
       registerSlackCli({ runtime, requestUserInput });
@@ -74,7 +74,7 @@ describe("Freehand Slack CLI", () => {
     const cli = await openSlackCli(() => Effect.sync(() => finished.resolve()), fake);
     const socket = NodeNet.createConnection(cli.path);
     try {
-      const runtime = {} as AcpAdapterV2ExtensionContext["runtime"];
+      const runtime = {} as AcpAdapterExtensionContext["runtime"];
       cli.attach(runtime);
       registerSlackCli({
         runtime,

@@ -1,17 +1,27 @@
 import { CALM_HOST_PRESSURE, EnvironmentId, type HostPressure, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { act, render } from "../../../test/render";
+import { render } from "../../../test/render";
+import { SidebarMenu, SidebarProvider } from "../ui/sidebar";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarThreadHostPressureIcon } from "./SidebarThreadHostPressure";
 
-type Machine = { readonly environment: { readonly label: string }; hostPressure: HostPressure };
+type Machine = {
+  readonly environment: {
+    readonly label: string;
+    readonly capabilities: { readonly threadHandoffBlocked?: boolean };
+  };
+  hostPressure: HostPressure;
+};
 const state = vi.hoisted(() => ({
   configs: new Map<string, Machine>(),
   disconnected: new Set<string>(),
   presentationsAtom: Symbol("presentationsAtom"),
   hostPressureAtom: Symbol("hostPressureAtom"),
+  shell: null as object | null,
+  openHandoff: vi.fn(),
 }));
 vi.mock("../../state/presentation", () => ({
   environmentPresentations: { presentationsAtom: state.presentationsAtom },
@@ -42,8 +52,13 @@ vi.mock("@effect/atom-react", async (importOriginal) => {
 });
 vi.mock("../../state/entities", () => ({
   useServerConfigs: () => state.configs,
-  useThreadShell: () => null,
+  useQuietThreadShell: () => state.shell,
 }));
+vi.mock("../../state/threadHandoff", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const canMove = Atom.make(true);
+  return { canMoveThreadsAtom: () => canMove, openThreadHandoffDialog: state.openHandoff };
+});
 vi.mock("../chat/useForceStopThread", () => ({
   useForceStopThread: () => ({
     canForceStop: false,
@@ -58,7 +73,7 @@ function setup(machines: Record<string, Partial<HostPressure>>, disconnected: st
     Object.entries(machines).map(([label, pressure]) => [
       EnvironmentId.make(label),
       {
-        environment: { label },
+        environment: { label, capabilities: { threadHandoffBlocked: true } },
         hostPressure: {
           ...CALM_HOST_PRESSURE,
           heaviestAgents: [
@@ -76,17 +91,32 @@ function setup(machines: Record<string, Partial<HostPressure>>, disconnected: st
   );
 }
 
+const warning = (
+  <SidebarMenu>
+    <SidebarHostPressureWarning />
+  </SidebarMenu>
+);
+
+const idleShell = {
+  title: "Big build",
+  handoff: null,
+  runtime: null,
+  archivedAt: null,
+  pendingBackgroundTasks: [],
+};
+
 describe("SidebarHostPressureWarning", () => {
+  // Fork: low memory is not a warning, on machines or on threads.
   it("ignores low memory on machines and threads without masking other warnings", async () => {
     setup({ cups: { memory: "severe" }, nucbox: {} });
     await using screen = await render(
-      <>
-        <SidebarHostPressureWarning />
+      <SidebarProvider>
+        {warning}
         <SidebarThreadHostPressureIcon
           environmentId={EnvironmentId.make("cups")}
           threadId={ThreadId.make("cups-thread")}
         />
-      </>,
+      </SidebarProvider>,
     );
     expect(screen.container.querySelector("[data-host-pressure]")).toBeNull();
     expect(
@@ -94,30 +124,65 @@ describe("SidebarHostPressureWarning", () => {
     ).toBeNull();
 
     setup({ cups: { memory: "severe" }, nucbox: { memory: "severe", disk: "severe" } });
-    await screen.rerender(<SidebarHostPressureWarning key="disk" />);
-    expect(screen.container.textContent).toBe("nucbox is almost out of disk space");
+    await screen.rerender(<SidebarProvider key="disk">{warning}</SidebarProvider>);
+    await expect
+      .element(screen.getByRole("button", { name: "nucbox is almost out of disk space" }))
+      .toBeVisible();
   });
 
   it("stays hidden until the problem clears, then shows its return", async () => {
     using _dismissals = { [Symbol.dispose]: () => localStorage.clear() };
     setup({ cups: { cpu: "severe", severeSince: { cpu: 1_000 } } });
-    await using screen = await render(<SidebarHostPressureWarning />);
-    await act(() =>
-      screen.container.querySelector<HTMLButtonElement>("[data-host-pressure]")!.click(),
-    );
-    const untilClear = await vi.waitFor(() => {
-      const button = [...document.querySelectorAll("button")].find(
-        (candidate) => candidate.textContent === "Until it clears",
-      );
-      expect(button).toBeDefined();
-      return button!;
-    });
-    await act(() => untilClear.click());
-    expect(screen.container.textContent).toBe("");
+    await using screen = await render(<SidebarProvider>{warning}</SidebarProvider>);
+    const trigger = screen.getByRole("button", { name: "cups is overloaded" });
+    await trigger.click();
+    await page.getByRole("button", { name: "Until it clears" }).click();
+    await expect.element(trigger).not.toBeInTheDocument();
 
     setup({ cups: { cpu: "severe", severeSince: { cpu: 90_000 } } });
     // The mocked configs are not reactive, so remount to read the new episode.
-    await screen.rerender(<SidebarHostPressureWarning key="returned" />);
-    expect(screen.container.textContent).toBe("cups is overloaded");
+    await screen.rerender(<SidebarProvider key="returned">{warning}</SidebarProvider>);
+    await expect.element(trigger).toBeVisible();
+  });
+
+  it("offers to move an idle heavy thread to another machine", async () => {
+    using _shell = { [Symbol.dispose]: () => (state.shell = null) };
+    state.shell = { ...idleShell, source: {} };
+    // Fork: low memory shows no warning, so an overloaded CPU stands in.
+    setup({ cups: { cpu: "severe" } });
+    await using screen = await render(<SidebarProvider>{warning}</SidebarProvider>);
+    await screen.getByRole("button", { name: "cups is overloaded" }).click();
+    await page.getByRole("button", { name: "Move", exact: true }).click();
+    expect(state.openHandoff).toHaveBeenCalledWith({
+      environmentId: "cups",
+      threadId: "cups-thread",
+    });
+  });
+
+  it.each([
+    ["a follow-up is held after Stop", { source: { handoffBlocked: true } }, true],
+    [
+      "a subagent still works after the turn",
+      { source: {}, pendingBackgroundTasks: [{ kind: "subagent" }] },
+      true,
+    ],
+    // An older host hides a held follow-up and never sends `handoffBlocked`.
+    ["the host does not report what blocks a move", { source: {} }, false],
+  ])("does not offer Move while %s, which the server refuses", async (_, blocked, reports) => {
+    using _shell = { [Symbol.dispose]: () => (state.shell = null) };
+    state.shell = { ...idleShell, ...blocked };
+    // Fork: low memory shows no warning, so an overloaded CPU stands in.
+    setup({ cups: { cpu: "severe" } });
+    const machine = state.configs.get("cups")!;
+    state.configs.set("cups", {
+      ...machine,
+      environment: { ...machine.environment, capabilities: { threadHandoffBlocked: reports } },
+    });
+    await using screen = await render(<SidebarProvider>{warning}</SidebarProvider>);
+    await screen.getByRole("button", { name: "cups is overloaded" }).click();
+    await expect.element(page.getByText("Big build")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Move", exact: true }))
+      .not.toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 import type { DesktopBridge } from "@t3tools/contracts";
 import type { ComposerThreadTarget } from "../composerDraftStore";
-import type { ComposerAttachmentInsertion } from "../components/composerAttachmentInsertion";
+import type { ComposerAttachmentInsertion } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
 
 export const snapShotEditors = new Map<
   string,

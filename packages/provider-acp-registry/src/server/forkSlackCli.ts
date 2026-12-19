@@ -7,8 +7,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import type {
-  AcpAdapterV2ExtensionContext,
-  AcpAdapterV2RuntimeInput,
+  AcpAdapterExtensionContext,
+  AcpAdapterRuntimeInput,
 } from "@t3tools/provider-acp/server/adapter";
 import {
   forkSlackSendDecision,
@@ -120,8 +120,8 @@ exec "$HOME/.local/bin/slack-mcp-server" --transport stdio --enabled-tools "$1"`
   }
 }
 
-type Ask = AcpAdapterV2ExtensionContext["requestUserInput"];
-type Ack = NonNullable<AcpAdapterV2RuntimeInput["onOutgoingResponse"]>;
+type Ask = AcpAdapterExtensionContext["requestUserInput"];
+type Ack = NonNullable<AcpAdapterRuntimeInput["onOutgoingResponse"]>;
 const unavailable = { ok: false, message: "Slack approval unavailable. Nothing sent." };
 const unknown = {
   ok: false,
@@ -191,11 +191,11 @@ export async function runSlackRequest(
   return unknown;
 }
 
-const sessions = new WeakMap<AcpAdapterV2ExtensionContext["runtime"], { ask?: Ask }>();
+const sessions = new WeakMap<AcpAdapterExtensionContext["runtime"], { ask?: Ask }>();
 export const registerSlackCli = ({
   runtime,
   requestUserInput,
-}: Pick<AcpAdapterV2ExtensionContext, "runtime" | "requestUserInput">) => {
+}: Pick<AcpAdapterExtensionContext, "runtime" | "requestUserInput">) => {
   const session = sessions.get(runtime);
   if (session) session.ask = requestUserInput;
 };
@@ -249,6 +249,6 @@ export async function openSlackCli(ack: Ack, backend = { guard, post }) {
   return {
     path,
     close,
-    attach: (runtime: AcpAdapterV2ExtensionContext["runtime"]) => sessions.set(runtime, session),
+    attach: (runtime: AcpAdapterExtensionContext["runtime"]) => sessions.set(runtime, session),
   };
 }

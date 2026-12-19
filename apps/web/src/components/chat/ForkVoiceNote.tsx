@@ -1,3 +1,4 @@
+import { type MarkedText, resolveMarkedText } from "@t3tools/client-runtime/errors";
 import { msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, LockKeyholeIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
@@ -8,7 +9,6 @@ import {
 } from "../../composerDraftStore";
 import { setVoiceSnapShotReader } from "../../lib/desktopSnapShot";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { m } from "../../i18n/messages";
 import { useThreadPopoutStore } from "../../threadPopoutStore";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { chooseRecordingMicrophone } from "../../speech/browserMicrophones";
@@ -191,6 +191,8 @@ export function ForkVoiceNote({
     () => enabled && ownsShortcut() && !view.document.querySelector('[aria-modal="true"]'),
   );
   const attach = useStableCallback(onAttach);
+  const resolve = useMessages();
+  const translate = useStableCallback((text: MarkedText) => resolveMarkedText(text, resolve));
   const [note, setNote] = useState<Note | null>(null);
   const [level, setLevel] = useState(0);
 
@@ -240,10 +242,10 @@ export function ForkVoiceNote({
         pendingDraftWork.end(draftKey);
         setNote((note) => (note?.cancel === cancel ? null : note));
       };
-      const fail = (title: string) => {
+      const fail = (text: MarkedText) => {
         if (signal.aborted) return;
         cancel();
-        toastManager.add({ type: "error", title });
+        toastManager.add({ type: "error", title: translate(text) });
       };
       const save = async () => {
         await recorder.stop();
@@ -258,7 +260,7 @@ export function ForkVoiceNote({
           samples.length < 1600 ||
           !samples.some((sample) => Math.abs(sample) > 0.0001)
         ) {
-          fail(m(msg("No audio was recorded. Try again.")));
+          fail([msg("No audio was recorded. Try again.")]);
           return;
         }
         // The coordinator settles on delivery, cancellation, bridge teardown or its watchdog.
@@ -287,7 +289,7 @@ export function ForkVoiceNote({
           return;
         }
         if (current?.startedAt == null) {
-          fail(m(msg("No audio was recorded. Try again.")));
+          fail([msg("No audio was recorded. Try again.")]);
           return;
         }
         window.clearTimeout(limitTimer);
@@ -295,12 +297,12 @@ export function ForkVoiceNote({
         recording = null;
         setNote(current);
         setVoiceSnapShotReader(undefined);
-        void save().catch(() => fail(m(msg("Unable to add to chat"))));
+        void save().catch(() => fail([msg("Unable to add to chat")]));
       };
       const capture = createBrowserPcmCapture({
         getMicrophoneId: chooseRecordingMicrophone,
         onLevel: setLevel,
-        onError: fail,
+        onError: (failure) => fail(failure.i18nMessage ?? [failure.message]),
       });
       const { recorder } = capture;
       pendingDraftWork.begin(draftKey);
@@ -331,13 +333,11 @@ export function ForkVoiceNote({
           setNote(current);
         })
         .catch(() =>
-          fail(
-            m(
-              msg(
-                "Microphone access is required for voice input. Allow access in your browser or system settings and try again.",
-              ),
+          fail([
+            msg(
+              "Microphone access is required for voice input. Allow access in your browser or system settings and try again.",
             ),
-          ),
+          ]),
         );
     };
     const down = (event: KeyboardEvent) => {
@@ -419,7 +419,7 @@ export function ForkVoiceNote({
       if (current?.saving) setNote(null);
       else current?.cancel();
     };
-  }, [draftKey, readTarget, attach, canStart, view]);
+  }, [draftKey, readTarget, attach, canStart, translate, view]);
 
   if (!note) return null;
   return (
