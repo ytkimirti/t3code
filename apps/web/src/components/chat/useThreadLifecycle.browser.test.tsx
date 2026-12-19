@@ -142,7 +142,6 @@ function RestoreBranchHarness(props: {
     clearUsageLimitsFor: () => undefined,
     beginLocalDispatch: () => undefined,
     resetLocalDispatch: props.resetLocalDispatch ?? (() => undefined),
-    scrollToEnd: () => undefined,
     persistThreadSettingsForNextTurn: async () => ({ _tag: "Success", value: undefined }) as never,
   });
   props.onShortcuts?.(lifecycle.shortcuts);

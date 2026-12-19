@@ -299,28 +299,34 @@ export function ComposerAttachmentMediaRow({
                     onExpandImage(preview);
                   }}
                 >
-                  <ComposerImageThumbnail
-                    file={image.file}
-                    alt={image.name}
-                    className={
-                      region
-                        ? "mx-auto block h-full w-auto max-w-full object-contain"
-                        : "h-full w-full object-cover"
-                    }
-                    fallback={
-                      ready && isHeicImageFile({ name: ready.name, type: ready.mimeType }) ? (
-                        <AttachmentImage
-                          name={ready.name}
-                          mimeType={ready.mimeType}
-                          src={ready.previewUrl}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <ComposerImageFallback />
-                      )
-                    }
-                  />
+                  {region && ready ? (
+                    <AttachmentImage
+                      name={ready.name}
+                      mimeType={ready.mimeType}
+                      src={ready.previewUrl}
+                      alt={ready.name}
+                      className="mx-auto block h-full w-auto max-w-full object-contain"
+                    />
+                  ) : (
+                    <ComposerImageThumbnail
+                      file={image.file}
+                      alt={image.name}
+                      className="h-full w-full object-cover"
+                      fallback={
+                        ready && isHeicImageFile({ name: ready.name, type: ready.mimeType }) ? (
+                          <AttachmentImage
+                            name={ready.name}
+                            mimeType={ready.mimeType}
+                            src={ready.previewUrl}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <ComposerImageFallback />
+                        )
+                      }
+                    />
+                  )}
                 </button>
               ) : (
                 <ComposerImageFallback />
