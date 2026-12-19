@@ -267,6 +267,7 @@ import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
 import { Button } from "./ui/button";
+import { ForkWebChatGroup } from "./forkWebApp/ForkWebAppSidebarItem";
 import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebarMobile } from "./ui/sidebar";
 import { textDirection } from "../textDirection";
 import {
@@ -3905,6 +3906,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
+        {showThreadList && <ForkWebChatGroup />}
         <SidebarGroup className="flex-1" role="presentation">
           {showRecentSearches ? (
             <>

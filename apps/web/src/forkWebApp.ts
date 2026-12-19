@@ -1,3 +1,4 @@
+import { isSome } from "effect/Option";
 import * as Schema from "effect/Schema";
 import { isMacPlatform } from "@t3tools/shared/keybindingMatching";
 import { useSyncExternalStore } from "react";
@@ -47,8 +48,12 @@ export function forkWebAppIconCandidates(url: string): string[] {
   return [new URL("apple-touch-icon.png", base).href, new URL("favicon.ico", base).href];
 }
 
-type State = { slot: HTMLElement | null; badge: number };
-let state: State = { slot: null, badge: 0 };
+type State = {
+  slot: HTMLElement | null;
+  badge: number;
+  chats: (ChatList & { port: MessagePort; frame: HTMLIFrameElement }) | null;
+};
+let state: State = { slot: null, badge: 0, chats: null };
 const listeners = new Set<() => void>();
 
 function update(next: Partial<State>) {
@@ -96,7 +101,7 @@ export function readForwardedKey(data: Record<string, unknown>): KeyboardEventIn
   };
 }
 
-/** Opens the web app page, or leaves it: Cmd+Shift+Y (Ctrl+Shift+Y off macOS); also forwarded from the page. */
+/** Opens the web app page, or leaves it: Ctrl+Shift+Y (also Cmd+Shift+Y on macOS); also forwarded from the page. */
 export function isForkWebAppToggle(
   event: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">,
   platform: string,
@@ -106,10 +111,63 @@ export function isForkWebAppToggle(
     event.code === "KeyY" &&
     event.shiftKey &&
     !event.altKey &&
-    (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+    ((event.ctrlKey && !event.metaKey) || (mac && event.metaKey && !event.ctrlKey))
   );
 }
 
 export function forkWebAppToggleLabel(platform: string): string {
-  return isMacPlatform(platform) ? "⌘⇧Y" : "Ctrl+Shift+Y";
+  return isMacPlatform(platform) ? "⌃⇧Y" : "Ctrl+Shift+Y";
+}
+
+// The configured app may offer its own chat list. Keep it in memory only, scoped to
+// the current iframe document. A navigation closes the old message port.
+const ChatList = Schema.Struct({
+  current: Schema.String,
+  chats: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      title: Schema.String,
+      unread: Schema.Boolean,
+      busy: Schema.Boolean,
+    }),
+  ),
+});
+type ChatList = typeof ChatList.Type;
+const parseChatList = Schema.decodeUnknownOption(ChatList);
+export function useWebChats() {
+  return useSyncExternalStore(subscribe, () => state.chats);
+}
+export function connectWebChats(frame: HTMLIFrameElement, origin: string) {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = ({ data }) => {
+    const parsed = parseChatList(data);
+    if (!isSome(parsed)) return;
+    const { current, chats } = parsed.value;
+    if (!chats.some((c) => c.id === current)) return;
+    update({ chats: { current, chats, port: port1, frame } });
+  };
+  frame.contentWindow?.postMessage({ type: "t3-web-app:connect" }, origin, [port2]);
+  return () => {
+    port1.close();
+    if (state.chats?.port === port1) update({ chats: null });
+  };
+}
+
+/** Pin screenshots at picker start, including the originating chat and document. */
+export function activeWebChatCapture() {
+  const target = state.chats;
+  if (!state.slot || !target || target.frame.getAttribute("aria-hidden") === "true") return null;
+  return (captureId: string, dataUrl: string) =>
+    new Promise<boolean>((resolve) => {
+      if (state.chats?.port !== target.port) return resolve(false);
+      const { port1, port2 } = new MessageChannel();
+      const done = (ok: boolean) => {
+        clearTimeout(timer);
+        port1.close();
+        resolve(ok);
+      };
+      const timer = window.setTimeout(() => done(false), 15000);
+      port1.onmessage = (event) => done(event.data === true);
+      target.port.postMessage({ type: "capture", id: target.current, captureId, dataUrl }, [port2]);
+    });
 }

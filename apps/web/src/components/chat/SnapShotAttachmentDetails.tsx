@@ -3,6 +3,7 @@ import { useMessages, T, useGT } from "gt-react";
 import { CheckIcon, CopyIcon, ImageIcon, TextIcon } from "lucide-react";
 import { Suspense, useRef, useState } from "react";
 
+import { isScreenSelection } from "~/lib/snapShotSource";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
@@ -219,6 +220,7 @@ export function SnapShotAttachmentDetails({
   className?: string;
 }) {
   const gt = useGT();
+  if (isScreenSelection(source)) return null;
   return (
     <div
       className={cn(

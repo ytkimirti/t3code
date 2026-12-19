@@ -2,6 +2,7 @@ import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkill
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
+import { isScreenSelection } from "~/lib/snapShotSource";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
@@ -1027,7 +1028,9 @@ function UserTimelineRow({
                       "block transform-gpu",
                       standaloneMedia && image.source?.kind === "snap-shot"
                         ? "h-auto max-h-48 w-auto min-w-24 max-w-full object-contain"
-                        : "size-full object-cover",
+                        : image.source?.kind === "snap-shot" && isScreenSelection(image.source)
+                          ? "size-full object-contain"
+                          : "size-full object-cover",
                     )}
                   />
                 )}

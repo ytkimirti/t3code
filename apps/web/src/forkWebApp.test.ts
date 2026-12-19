@@ -56,9 +56,9 @@ describe("isForkWebAppToggle", () => {
     ...mods,
   });
 
-  it("is Cmd+Shift+Y on macOS and Ctrl+Shift+Y elsewhere", () => {
+  it("accepts Ctrl+Shift+Y and keeps Cmd+Shift+Y on macOS", () => {
     expect(isForkWebAppToggle(press({ metaKey: true }), "MacIntel")).toBe(true);
-    expect(isForkWebAppToggle(press({ ctrlKey: true }), "MacIntel")).toBe(false);
+    expect(isForkWebAppToggle(press({ ctrlKey: true }), "MacIntel")).toBe(true);
     expect(isForkWebAppToggle(press({ ctrlKey: true }), "Linux x86_64")).toBe(true);
     expect(isForkWebAppToggle(press({ metaKey: true }), "Linux x86_64")).toBe(false);
   });

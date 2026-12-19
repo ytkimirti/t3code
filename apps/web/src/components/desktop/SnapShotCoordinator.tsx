@@ -44,7 +44,7 @@ import {
   waitForSnapShotAnimationDestination,
 } from "../../lib/snapShotAnimation";
 import { useThreadPopoutStore } from "../../threadPopoutStore";
-import { resizeSnapShotSource } from "../../lib/snapShotSource";
+import { isScreenSelection, resizeSnapShotSource } from "../../lib/snapShotSource";
 import { playSnapShotSound } from "../../lib/snapShotSound";
 import {
   dispatchSnapShotComposerFocus,
@@ -58,6 +58,7 @@ import {
   openQuestionAttachmentDraft,
 } from "../../questionAttachments";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { activeWebChatCapture } from "../../forkWebApp";
 import { readComposerImageBytes } from "../chat/composerAttachmentFiles";
 
 type CaptureTarget = DraftId | ScopedThreadRef;
@@ -203,12 +204,20 @@ export async function deliverSnapShot(
         : m(msg("The captured window is too large to attach.")),
     );
   }
-  const file = compressed.file;
+  let file = compressed.file;
   await readComposerImageBytes(file);
   const source = resizeSnapShotSource(capture.source, compressed.imageSize);
   const dataUrl = compressed.recompressed ? await readFileAsDataUrl(file) : capture.dataUrl;
   const target = resolveTarget();
-  const existingImage = store.getComposerDraft(target)?.images.find(({ id }) => id === capture.id);
+  const images = store.getComposerDraft(target)?.images ?? [];
+  const existingImage = images.find(({ id }) => id === capture.id);
+  if (!existingImage && isScreenSelection(source)) {
+    let index = 1;
+    while (images.some(({ name }) => name.startsWith(`Screenshot ${index}.`))) index++;
+    file = new File([file], `Screenshot ${index}.${file.name.split(".").at(-1)}`, {
+      type: file.type,
+    });
+  }
   const image: ComposerImageAttachment = existingImage ?? {
     type: "image",
     id: capture.id,
@@ -265,6 +274,9 @@ function useSnapShotCaptureState() {
   const targetResolutionRef = useRef<Promise<CaptureTarget | null> | null>(null);
   const drainingRef = useRef<Promise<void> | null>(null);
   const rerunRequestedRef = useRef(false);
+  const webCaptures = useRef(
+    new Map<string, NonNullable<ReturnType<typeof activeWebChatCapture>>>(),
+  );
   const soundedCaptureIdsRef = useRef(new Set<string>());
   const reportedCaptureFailuresRef = useRef(new Map<string, Set<CaptureFailure>>());
   const pendingAnimationStartsRef = useRef(new Set<string>());
@@ -279,6 +291,7 @@ function useSnapShotCaptureState() {
     targetResolutionRef,
     drainingRef,
     rerunRequestedRef,
+    webCaptures,
     soundedCaptureIdsRef,
     reportedCaptureFailuresRef,
     pendingAnimationStartsRef,
@@ -299,6 +312,7 @@ function Active({
     targetResolutionRef,
     drainingRef,
     rerunRequestedRef,
+    webCaptures,
     soundedCaptureIdsRef,
     reportedCaptureFailuresRef,
     pendingAnimationStartsRef,
@@ -405,6 +419,23 @@ function Active({
         for (const item of pending) {
           if (!getClientSettings().snapShotEnabled) return;
           playCaptureSound(item.id);
+          const toWebChat = webCaptures.current.get(item.id);
+          if (toWebChat) {
+            const capture = await bridge.readSnapShot(item.id);
+            if (!(await toWebChat(item.id, capture.dataUrl))) {
+              reportOnce(
+                item.id,
+                "delivery",
+                stackedThreadToast({ type: "error", title: m(msg("Snapshot failed")) }),
+              );
+              continue;
+            }
+            await bridge.acknowledgeSnapShot(item.id);
+            webCaptures.current.delete(item.id);
+            soundedCaptureIdsRef.current.delete(item.id);
+            reportedCaptureFailuresRef.current.delete(item.id);
+            continue;
+          }
           const capturedTarget = await resolveSnapShotDeliveryTarget(
             captureTargetsRef.current,
             item.id,
@@ -493,6 +524,11 @@ function Active({
       if (!getClientSettings().snapShotEnabled) return;
       switch (event.type) {
         case "requested": {
+          const toWebChat = activeWebChatCapture();
+          if (toWebChat) {
+            webCaptures.current.set(event.id, toWebChat);
+            return;
+          }
           // Pin the audio position before the region picker opens, not when the drag ends.
           const voice = readVoiceSnapShot(event.id);
           const current = readSettledTarget(readLastRouteTarget());
@@ -528,6 +564,7 @@ function Active({
         }
         case "started": {
           playCaptureSound(event.id);
+          if (webCaptures.current.has(event.id)) return;
           const target = resolveSnapShotDeliveryTarget(
             captureTargetsRef.current,
             event.id,
@@ -549,12 +586,14 @@ function Active({
           void drain();
           return;
         case "cancelled":
+          webCaptures.current.delete(event.id);
           settle(event.id);
           captureTargetsRef.current.delete(event.id);
           questionPinsRef.current.delete(event.id);
           return;
         case "failed": {
           if (event.id) {
+            webCaptures.current.delete(event.id);
             settle(event.id);
             captureTargetsRef.current.delete(event.id);
             questionPinsRef.current.delete(event.id);

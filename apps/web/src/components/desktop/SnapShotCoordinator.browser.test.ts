@@ -20,7 +20,7 @@ import {
   queuedRunEditDraftId,
   useComposerDraftStore,
 } from "../../composerDraftStore";
-import { snapShotEditors } from "../../lib/desktopSnapShot";
+import { snapShotEditors, voiceSnapShotLabel } from "../../lib/desktopSnapShot";
 import { useThreadPopoutStore } from "../../threadPopoutStore";
 import { LAST_USED_PROJECT_STORAGE_KEY, useHandleNewThread } from "../../hooks/useHandleNewThread";
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
@@ -113,6 +113,21 @@ describe("open question delivery", () => {
     const bridge = { readSnapShot, acknowledgeSnapShot } as unknown as DesktopBridge;
     return { bridge, acknowledgeSnapShot };
   };
+
+  it("numbers region shots within the draft and keeps their real file extensions", async () => {
+    using _env = setup();
+    const region = {
+      ...capture,
+      source: { ...capture.source, appName: "Screen selection", windowTitle: "Screen selection" },
+    };
+    const { bridge } = makeBridge(async () => region);
+    await deliverSnapShot(bridge, region, () => threadRef);
+    const draft = useComposerDraftStore.getState().getComposerDraft(threadRef);
+    expect(draft?.images[0]?.name).toBe("Screenshot 1.png");
+    expect(draft?.images[0]?.file.name).toBe("Screenshot 1.png");
+    expect(voiceSnapShotLabel("Screenshot 1.png")).toBe("Screenshot 1");
+    expect(voiceSnapShotLabel("holiday.png")).toBe("holiday.png");
+  });
 
   it("attaches a capture to the open question draft and leaves the thread draft alone", async () => {
     using _env = setup();

@@ -3039,7 +3039,6 @@ export default function ChatView(props: ChatViewProps) {
     clearUsageLimitsFor,
     beginLocalDispatch,
     resetLocalDispatch,
-    scrollToEnd,
     persistThreadSettingsForNextTurn,
   });
   const activeThreadHasCompactableConversation = hasCompactableConversation({

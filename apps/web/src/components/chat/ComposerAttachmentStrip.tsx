@@ -6,6 +6,7 @@ import type {
   SnapShotSource,
 } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import { isScreenSelection } from "~/lib/snapShotSource";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { T, useGT, useMessages, plural, part } from "gt-react";
@@ -256,6 +257,7 @@ export function ComposerAttachmentMediaRow({
           const upload =
             ready && supportsAttachmentUploads ? uploadsByImageId[image.id] : undefined;
           const source = ready?.source;
+          const region = source?.kind === "snap-shot" && isScreenSelection(source);
           const snapShotAnimationPending =
             source?.kind === "snap-shot" && pendingSnapShotIdSet.has(image.id);
           const snapShotArrival =
@@ -272,9 +274,11 @@ export function ComposerAttachmentMediaRow({
               animationSource={snapShotAnimationPending ? source : undefined}
               className={cn(
                 "group/attachment shrink-0 snap-start bg-background",
-                source?.kind === "snap-shot"
-                  ? SNAP_SHOT_ATTACHMENT_FRAME_CLASS
-                  : "relative h-16 w-16 overflow-hidden rounded-lg border border-border/80",
+                region
+                  ? "relative h-20 min-w-14 max-w-48 overflow-hidden rounded-lg border border-border/80"
+                  : source?.kind === "snap-shot"
+                    ? SNAP_SHOT_ATTACHMENT_FRAME_CLASS
+                    : "relative h-16 w-16 overflow-hidden rounded-lg border border-border/80",
                 snapShotAnimationPending && "invisible",
               )}
             >
@@ -298,7 +302,11 @@ export function ComposerAttachmentMediaRow({
                   <ComposerImageThumbnail
                     file={image.file}
                     alt={image.name}
-                    className="h-full w-full object-cover"
+                    className={
+                      region
+                        ? "mx-auto block h-full w-auto max-w-full object-contain"
+                        : "h-full w-full object-cover"
+                    }
                     fallback={
                       ready && isHeicImageFile({ name: ready.name, type: ready.mimeType }) ? (
                         <AttachmentImage

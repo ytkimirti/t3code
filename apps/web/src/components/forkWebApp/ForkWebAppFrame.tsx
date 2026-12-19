@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 
 import {
   FORK_WEB_APP_PATH,
+  connectWebChats,
   forkWebAppOrigin,
   isForkWebAppToggle,
   readForwardedKey,
@@ -72,6 +73,21 @@ export function ForkWebAppFrame() {
     return () => frame.removeEventListener("load", post);
   }, [origin, shown, src]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one private channel per loaded iframe document
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!origin || !src || !frame) return;
+    let close = connectWebChats(frame, origin);
+    const loaded = () => {
+      close();
+      close = connectWebChats(frame, origin);
+    };
+    frame.addEventListener("load", loaded);
+    return () => {
+      frame.removeEventListener("load", loaded);
+      close();
+    };
+  }, [origin, src]);
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const onPage = useLocation({ select: (location) => location.pathname === FORK_WEB_APP_PATH });
@@ -82,6 +98,7 @@ export function ForkWebAppFrame() {
       if (event.defaultPrevented || !isForkWebAppToggle(event, navigator.platform)) return;
       event.preventDefault();
       event.stopPropagation();
+      if (event.repeat) return;
       if (onPage) void navigateToMainApp();
       else void navigate({ to: FORK_WEB_APP_PATH });
     };

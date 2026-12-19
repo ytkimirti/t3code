@@ -37,3 +37,14 @@ export function resizeSnapShotSource(
     accessibility: { ...accessibility, imageSize, root: resizeNode(accessibility.root) },
   };
 }
+
+// A Mac region capture has no enclosing window or app metadata.
+export function isScreenSelection(source: SnapShotSource | undefined) {
+  return (
+    source?.appName === "Screen selection" &&
+    source.windowTitle === source.appName &&
+    !source.appIdentifier &&
+    !source.accessibility &&
+    !source.accessibleText
+  );
+}

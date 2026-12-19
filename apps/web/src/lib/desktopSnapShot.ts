@@ -29,7 +29,7 @@ export function readVoiceSnapShot(id: string) {
 export function voiceSnapShotLabel(name: string) {
   const match =
     /^Screenshot (\d+\.\d)s into Voice-(\d\d-\d\d-\d\d\.\d{3})\.(?:png|jpe?g|webp)$/.exec(name);
-  if (!match) return name;
+  if (!match) return name.replace(/^(Screenshot \d+)\.(?:png|jpe?g|webp)$/, "$1");
   const seconds = Number(match[1]);
   return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")} · ${match[2]!.replaceAll("-", ":")}`;
 }
