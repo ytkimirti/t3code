@@ -145,7 +145,12 @@ jobs:
 
       - run: node scripts/update-release-package-versions.ts "${{ needs.sync.outputs.version }}"
 
-      - run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
+      - name: Install Linux build dependencies
+        run: |
+          # Ignore unrelated third-party feeds on the hosted Ubuntu runner.
+          sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${sources[@]}" update
+          sudo apt-get "${sources[@]}" install -y libsecret-1-dev pkg-config
 
       - run: vp run build:desktop
 
@@ -196,7 +201,12 @@ jobs:
 
       - run: vp install --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
 
-      - run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
+      - name: Install Linux build dependencies
+        run: |
+          # Ignore unrelated third-party feeds on the hosted Ubuntu runner.
+          sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${sources[@]}" update
+          sudo apt-get "${sources[@]}" install -y libsecret-1-dev pkg-config
 
       - run: vp run --filter @t3tools/desktop ensure:electron
 
