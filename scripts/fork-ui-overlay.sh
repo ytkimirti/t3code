@@ -70,5 +70,8 @@ build=$(date -u +%Y%m%dT%H%M%SZ)-${head:0:9}
 previous=$(ssh "$host" 'mkdir -p ~/.t3/fork-ui/builds && cd ~/.t3/fork-ui/builds && ls | sort | tail -1')
 rsync -a --checksum ${previous:+--link-dest="../$previous"} "$stage/" "$host:.t3/fork-ui/builds/$build/"
 ssh "$host" "cd ~/.t3/fork-ui && ln -sfn 'builds/$build' current.tmp && mv -fh current.tmp current &&
-  cd builds && ls | sort -r | tail -n +3 | while read -r old; do rm -rf \"\$old\"; done"
-echo "Pushed ${head:0:9}$([ "$dirty" = true ] && echo ' + local edits') to the Mac app $version; its windows reload now."
+  serving=\$(cat serving 2>/dev/null || true) && cd builds &&
+  ls | sort -r | tail -n +3 | while read -r old; do
+    if [ \"\$old\" != \"\$serving\" ]; then rm -rf \"\$old\"; fi
+  done"
+echo "Pushed ${head:0:9}$([ "$dirty" = true ] && echo ' + local edits') to the Mac app $version; its windows reload when capture is idle."

@@ -27,6 +27,26 @@ export function forkClientAssetDirectory(bundledDirectory: string): string {
   return activeDirectory ?? bundledDirectory;
 }
 
+export function scheduleOverlayReload(apply: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let protectedUntil = 0;
+  const attempt = () => {
+    const remaining = protectedUntil - performance.now();
+    if (remaining > 0) timer = setTimeout(attempt, Math.ceil(remaining));
+    else apply();
+  };
+  return {
+    activity() {
+      // Match the Mac updater. Background windows can throttle a 15s heartbeat to once a minute.
+      protectedUntil = performance.now() + 120_000;
+    },
+    changed() {
+      clearTimeout(timer);
+      timer = setTimeout(attempt, 300);
+    },
+  };
+}
+
 export function forkStartUiOverlay(input: {
   readonly baseDir: string;
   readonly appVersion: string;
@@ -40,25 +60,31 @@ export function forkStartUiOverlay(input: {
     if (manifest === activeManifest) return false;
     activeDirectory = overlay?.directory ?? null;
     activeManifest = manifest;
+    // Several deployments can arrive while a recording keeps this build in use.
+    try {
+      NodeFS.writeFileSync(
+        NodePath.join(root, "serving"),
+        activeDirectory ? NodePath.basename(activeDirectory) : "",
+      );
+    } catch {
+      // A read-only installation can still serve the overlay.
+    }
     return true;
   };
   refresh();
   try {
     NodeFS.mkdirSync(root, { recursive: true });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // The script renames whole directories in and out of root, so a shallow watch sees each swap.
-    NodeFS.watch(root, () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (!refresh()) return;
-        for (const window of Electron.BrowserWindow.getAllWindows()) {
-          const contents = window.webContents;
-          if (!contents.isDestroyed() && contents.getURL().startsWith(input.desktopOrigin)) {
-            contents.reload();
-          }
+    const reload = scheduleOverlayReload(() => {
+      if (!refresh()) return;
+      for (const window of Electron.BrowserWindow.getAllWindows()) {
+        const contents = window.webContents;
+        if (!contents.isDestroyed() && contents.getURL().startsWith(input.desktopOrigin)) {
+          contents.reload();
         }
-      }, 300);
-    }).on("error", () => undefined);
+      }
+    });
+    Electron.ipcMain.on("fork:activity", reload.activity);
+    NodeFS.watch(root, reload.changed).on("error", () => undefined);
   } catch {
     // Without a watcher, swaps apply on the next launch.
   }

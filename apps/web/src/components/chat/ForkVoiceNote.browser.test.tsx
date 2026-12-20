@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import { render } from "../../../test/render";
+import { EnvironmentId } from "@t3tools/contracts";
+import { fakeTimers, render, stubGlobal } from "../../../test/render";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { readVoiceSnapShot } from "../../lib/desktopSnapShot";
@@ -18,7 +19,7 @@ function key(value = "F17", metaKey = false) {
   return event.defaultPrevented;
 }
 
-it("attaches microphone samples as a WAV on double tap or hold and drops cancelled or switched drafts", async () => {
+async function setup(stack: AsyncDisposableStack, initialDraft: string) {
   await userEvent.keyboard("a");
   const context = new AudioContext();
   const oscillator = context.createOscillator();
@@ -26,15 +27,17 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   oscillator.connect(output);
   oscillator.start();
   await context.resume();
-  await using _audio = {
+  stack.use({
     async [Symbol.asyncDispose]() {
       oscillator.stop();
       await context.close();
     },
-  };
-  using mic = vi
-    .spyOn(navigator.mediaDevices, "getUserMedia")
-    .mockImplementation(async () => output.stream.clone());
+  });
+  const mic = stack.use(
+    vi
+      .spyOn(navigator.mediaDevices, "getUserMedia")
+      .mockImplementation(async () => output.stream.clone()),
+  );
   const attach = vi.fn(async (_file: File, _target: unknown) => {});
   const sendNext = vi.fn();
   const background = vi.fn(async (_file: File) => {});
@@ -56,12 +59,18 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
       />
     </>
   );
-  await using screen = await render(view("a"), { router: false }); // Window key handling only, no environment connection.
+  const screen = stack.use(await render(view(initialDraft), { router: false })); // Window key handling only, no environment connection.
   const start = async (value: string) => {
     key(value);
     await expect.element(screen.getByRole("status", { name: "Recording" })).toBeVisible();
     await expect.element(screen.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
   };
+  return { context, mic, attach, sendNext, background, view, screen, start };
+}
+
+it("attaches microphone samples as a WAV on double tap or hold and drops cancelled or switched drafts", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { context, mic, attach, background, view, screen, start } = await setup(stack, "a");
   key("c", true);
   expect(mic).not.toHaveBeenCalled();
   key();
@@ -100,8 +109,40 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
     },
   ]);
   expect(store.getComposerDraft(shot.target)?.images[0]?.name).toBe("window.png");
-  shot.settled();
-  await vi.waitFor(() => expect(attach).toHaveBeenCalledOnce());
+  {
+    using _desktop = stubGlobal("desktopBridge", {});
+    using _timers = fakeTimers();
+    const activity = vi.fn();
+    window.addEventListener("fork:activity", activity);
+    try {
+      attach.mockImplementationOnce(async (file) => {
+        store.addFiles(shot.target, [
+          {
+            id: "voice",
+            type: "file",
+            file,
+            name: file.name,
+            sizeBytes: file.size,
+            mimeType: file.type,
+          },
+        ]);
+      });
+      shot.settled();
+      await vi.waitFor(() => expect(pendingDraftWork.has("a")).toBe(false));
+      expect(attach).toHaveBeenCalledOnce();
+      // Recording is over and another draft is open, but the only copy is still in memory.
+      activity.mockClear();
+      vi.advanceTimersByTime(150_000);
+      expect(activity).toHaveBeenCalledTimes(10);
+      store.setFileUpload(shot.target, "voice", EnvironmentId.make("local"), "pending-voice");
+      activity.mockClear();
+      vi.advanceTimersByTime(150_000);
+      expect(activity).not.toHaveBeenCalled();
+    } finally {
+      store.removeFile(shot.target, "voice");
+      window.removeEventListener("fork:activity", activity);
+    }
+  }
   await screen.rerender(view("a"));
   expect(attach.mock.calls[0]![1]).toBe("a");
   const file = attach.mock.calls[0]![0];
@@ -150,6 +191,13 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   await screen.rerender(view("b"));
   expect(pendingDraftWork.has("a")).toBe(false);
   expect(attach).toHaveBeenCalledTimes(2);
+  expect(background).not.toHaveBeenCalled();
+});
+
+it("routes background and pop-out recordings to their original draft", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { attach, background, view, screen } = await setup(stack, "b");
+  const store = useComposerDraftStore.getState();
   const send = (detail: string) => window.dispatchEvent(new CustomEvent("fork:voice", { detail }));
   send("hold");
   expect(pendingDraftWork.has("b")).toBe(true);
@@ -159,7 +207,7 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   send("tap");
   await expect.element(screen.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
   send("tap");
-  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(3));
+  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(1));
   // A locked note in another window must still receive a global stop via the main window.
   const frame = document.createElement("iframe");
   document.body.append(frame);
@@ -171,13 +219,13 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
     expect(pendingDraftWork.has("popout")).toBe(true);
     await expect.element(screen.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
     send("tap");
-    await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(4));
+    await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(2));
     // When the main window shows the pop-out placeholder it has no composer of its own.
     popout.dispatchEvent(new KeyboardEvent("keydown", { key: "F17" }));
     popout.dispatchEvent(new KeyboardEvent("keydown", { key: "F17" }));
     await expect.element(screen.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
     expect(key()).toBe(true);
-    await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(5));
+    await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(3));
   } finally {
     frame.remove();
   }
@@ -190,14 +238,33 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   send("release");
   key("c", true);
   await screen.rerender(view("elsewhere"));
-  store.addImages(region.target, [{ ...image, id: "region", name: "region.png" }]);
+  store.addImages(region.target, [
+    {
+      type: "image",
+      id: "region",
+      name: "region.png",
+      mimeType: "image/png",
+      sizeBytes: 1,
+      previewUrl: "blob:region",
+      file: new File(["a"], "region.png"),
+    },
+  ]);
   region.settled();
-  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(6));
-  expect(attach.mock.calls[5]![1]).toBe("b");
+  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(4));
+  expect(attach.mock.calls[3]![1]).toBe("b");
   expect(store.getComposerDraft(region.target)?.images[0]?.name).toContain(
-    attach.mock.calls[5]![0].name.slice(-16, -4),
+    attach.mock.calls[3]![0].name.slice(-16, -4),
   );
   store.removeImage(region.target, "region");
+  expect(background).not.toHaveBeenCalled();
+});
+
+it("sends a finished voice note only while its composer is still active", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { attach, background, mic, sendNext, view, screen, start } = await setup(
+    stack,
+    "elsewhere",
+  );
   const slash = (key: string) =>
     !window.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -225,7 +292,7 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   slash("/");
   await screen.rerender(view("changed"));
   waiting.settled();
-  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(9));
+  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(3));
   expect(sendNext).toHaveBeenCalledTimes(2);
   expect(mic).toHaveBeenCalled();
   expect(background).not.toHaveBeenCalled();
