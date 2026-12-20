@@ -234,6 +234,7 @@ function run(
 
 export interface FakeThread {
   readonly unread?: true;
+  readonly latestRunCompletedAt?: DateTime.Utc;
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
   /** Makes this a subagent the provider started under that thread, which takes no messages. */
@@ -317,6 +318,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     createdBy: thread.providerSubagentOf ? "agent" : "user",
     creationSource: thread.providerSubagentOf ? "provider" : "web",
     latestRunId: latest?.id ?? null,
+    ...(thread.latestRunCompletedAt && { latestRunCompletedAt: thread.latestRunCompletedAt }),
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
     status: latest ? "completed" : "idle",

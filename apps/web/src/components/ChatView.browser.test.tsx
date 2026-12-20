@@ -16,6 +16,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -612,12 +613,18 @@ it("keeps the reading position when sending from history", async () => {
   expect(document.querySelector("[data-scroll-to-end]")).not.toBeNull();
 });
 
-it("cites with the keyboard and sends one voice clip with the comment before wrapping", async () => {
+it("cites with the keyboard and sends one voice clip with the comment before opening Done", async () => {
   await page.viewport(1400, 900);
   const model = { instanceId: ProviderInstanceId.make("freehand"), model: "gpt-6.3-astra" };
   const last = threadWithHistory("read-z", 2, model);
-  const first = threadWithHistory("read-a", 1, model);
-  using _environment = installFakeEnvironment([first, last], {
+  const older = { ...threadWithHistory("read-a", 1, model), unread: true as const };
+  const newest = {
+    ...threadWithHistory("read-c", 1, model),
+    unread: true as const,
+    latestRunCompletedAt: DateTime.makeUnsafe("2026-03-17T19:14:00Z"),
+  };
+  const seen = threadWithHistory("read-b", 1, model);
+  using _environment = installFakeEnvironment([older, seen, newest, last], {
     acceptCommands: true,
     settings: { providerInstances: { freehand: { driver: "acpRegistry", enabled: true } } },
     providers: [
@@ -701,7 +708,31 @@ it("cites with the keyboard and sends one voice clip with the comment before wra
     },
     { timeout: 4000 },
   );
-  await vi.waitFor(() => expect(router.state.location.pathname).toContain(first.id));
+  await vi.waitFor(() => expect(router.state.location.pathname).toContain(newest.id));
+});
+
+it("keeps Command Enter in the current thread when nothing else is Done", async () => {
+  const here = threadWithHistory("send-here", 1);
+  const seen = threadWithHistory("already-read", 1);
+  using _environment = installFakeEnvironment([here, seen], { acceptCommands: true });
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const path = `/${ENVIRONMENT_ID}/${here.id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: [path] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await insertText("send without leaving");
+  await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().filter((c) => c.type === "message.dispatch")).toHaveLength(1),
+  );
+  await expect.element(editor).toHaveTextContent("");
+  expect(router.history.location.pathname).toBe(path);
 });
 
 it("offers only Cite on selected text and puts the passage in the composer", async () => {

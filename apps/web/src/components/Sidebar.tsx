@@ -229,6 +229,7 @@ import {
   threadGroupDestinations,
   planSidebarThreadDrop,
   resolveAdjacentThreadId,
+  resolveThreadLastVisitedAt,
   resolveSidebarSweepKeys,
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
@@ -297,6 +298,7 @@ import { useComposerHandleContext } from "../composerHandleContext";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import {
+  resolveSidebarThreadStatus,
   SidebarSearchResultRow,
   SortableThreadRow,
   type SidebarProviderEntry,
@@ -1940,7 +1942,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const planForwardNavigation = (
     threadKey: string,
     coParkingKeys?: ReadonlySet<string>,
-    mode: "park" | "next" | "voice-next" = "park",
   ): (() => void) | null => {
     if (readRouteThreadKey(router) !== threadKey) return null;
     const shell = threadByKeyRef.current.get(threadKey);
@@ -1952,18 +1953,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const nextCardRefs =
       currentIndex === -1
         ? []
-        : [
-            ...orderedKeys.slice(currentIndex + 1),
-            ...(mode === "next" ? [] : orderedKeys.slice(0, currentIndex)),
-          ].flatMap((key) => {
-            const thread = threadByKeyRef.current.get(key);
-            return thread &&
-              !settledKeys.has(key) &&
-              !snoozedKeys.has(key) &&
-              !coParkingKeys?.has(key)
-              ? [scopeThreadRef(thread.environmentId, thread.id)]
-              : [];
-          });
+        : [...orderedKeys.slice(currentIndex + 1), ...orderedKeys.slice(0, currentIndex)].flatMap(
+            (key) => {
+              const thread = threadByKeyRef.current.get(key);
+              return thread &&
+                !settledKeys.has(key) &&
+                !snoozedKeys.has(key) &&
+                !coParkingKeys?.has(key)
+                ? [scopeThreadRef(thread.environmentId, thread.id)]
+                : [];
+            },
+          );
     return () => {
       // Another client can delete, settle or snooze a candidate while the park is pending.
       const now = new Date().toISOString();
@@ -1976,7 +1976,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
       });
       if (nextRef) navigateToThread(nextRef);
-      else if (mode === "voice-next") return;
       else if (shell) void handleNewThread(scopeProjectRef(shell.environmentId, shell.projectId));
       else void router.navigate({ to: "/" });
     };
@@ -2026,13 +2025,45 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const attemptSettleStable = useStableCallback(attemptSettle);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
   useEffect(() => registerSettleAndAdvance(attemptSettleStable), [attemptSettleStable]);
-  // Voice review cycles through open threads. Ordinary send-and-next ends on a new draft.
-  const planNextThreadStable = useStableCallback(
-    (threadRef: ScopedThreadRef, intent: "next" | "voice-next") =>
-      planForwardNavigation(scopedThreadKey(threadRef), undefined, intent) ?? (() => {}),
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's list order in the module-level advanceToNextThread registry
-  useEffect(() => registerAdvanceToNextThread(planNextThreadStable), [planNextThreadStable]);
+  const advanceAfterSend = useStableCallback((source: ScopedThreadRef) => {
+    const sourceKey = scopedThreadKey(source);
+    if (readRouteThreadKey(router) !== sourceKey) return;
+    const now = new Date().toISOString();
+    const visits = useUiStateStore.getState().threadLastVisitedAtById;
+    let target: ScopedThreadRef | undefined;
+    let newest = -Infinity;
+    // These shelves already respect the active project and environment filters.
+    for (const candidate of [...pinnedThreads, ...activeThreads]) {
+      const key = threadShellKey(candidate);
+      if (key === sourceKey || key === routeRowThreadKey || settlingThreadKeysRef.current.has(key))
+        continue;
+      const ref = scopeThreadRef(candidate.environmentId, candidate.id);
+      const thread = readThreadShell(ref);
+      if (
+        !thread ||
+        thread.archivedAt ||
+        thread.settledOverride === "settled" ||
+        effectiveSnoozed(thread, { now }) ||
+        isThreadWorking(thread)
+      )
+        continue;
+      const completed = Date.parse(thread.latestRun?.completedAt ?? "");
+      if (!(completed > newest)) continue;
+      const visited = resolveThreadLastVisitedAt(thread.lastVisitedAt, visits[key]);
+      const { topStatus } = resolveSidebarThreadStatus(
+        thread,
+        visited,
+        threadWokeAt(thread, { now }),
+        gt,
+      );
+      if (topStatus?.icon !== "done") continue;
+      newest = completed;
+      target = ref;
+    }
+    if (target) navigateToThread(target);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the active sidebar for successful send-and-next commands
+  useEffect(() => registerAdvanceToNextThread(advanceAfterSend), [advanceAfterSend]);
   const settleThreads = (threadKeys: readonly string[]) => {
     const coSettlingKeys = new Set(threadKeys);
     for (const threadKey of threadKeys) {

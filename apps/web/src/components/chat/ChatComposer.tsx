@@ -5368,7 +5368,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     !isEditingQueuedMessage &&
                     getComposerDraft(target)?.files.some((entry) => entry.file === file)
                   )
-                    submitComposer(undefined, undefined, "voice-next");
+                    submitComposer(undefined, undefined, "next");
                 }}
                 onAttach={async (file, target) => {
                   // The original editor may have been replaced by a question or another chat.
