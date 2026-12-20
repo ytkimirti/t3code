@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
+import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -680,7 +681,20 @@ it("cites with the keyboard and sends one voice clip with the comment before wra
       const sent = dispatchedCommands().filter((command) => command.type === "message.dispatch");
       expect(sent).toHaveLength(1);
       expect(collectAssistantCitations(sent[0]!.text)[0]?.citation.comment).toBe("keep this point");
-      expect(sent[0]?.text).toContain(".wav");
+      const message = sent[0]!;
+      expect(message.attachments).toMatchObject([
+        {
+          type: "file",
+          id: "upload-1",
+          mimeType: "audio/wav",
+          name: expect.stringMatching(/\.wav$/),
+        },
+      ]);
+      const references = collectComposerContextReferences(message.text);
+      expect(references).toMatchObject([{ kind: "file", label: "Voice" }]);
+      expect(message.context?.records).toMatchObject([
+        { kind: "file", contextId: references[0]!.contextId, attachmentId: "upload-1" },
+      ]);
       expect(collectAssistantCitations(sent[0]!.text)[0]?.citation.text.trim()).toBe(
         `1 for ${last.id}.`,
       );
