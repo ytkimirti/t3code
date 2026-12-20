@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 
 import {
   FORK_WEB_APP_PATH,
-  connectWebChats,
+  connectWebCapture,
   forkWebAppOrigin,
   isForkWebAppToggle,
   readForwardedKey,
@@ -77,10 +77,10 @@ export function ForkWebAppFrame() {
   useEffect(() => {
     const frame = frameRef.current;
     if (!origin || !src || !frame) return;
-    let close = connectWebChats(frame, origin);
+    let close = connectWebCapture(frame, origin);
     const loaded = () => {
       close();
-      close = connectWebChats(frame, origin);
+      close = connectWebCapture(frame, origin);
     };
     frame.addEventListener("load", loaded);
     return () => {

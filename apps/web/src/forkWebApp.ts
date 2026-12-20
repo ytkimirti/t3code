@@ -1,4 +1,3 @@
-import { isSome } from "effect/Option";
 import * as Schema from "effect/Schema";
 import { isMacPlatform } from "@t3tools/shared/keybindingMatching";
 import { useSyncExternalStore } from "react";
@@ -51,9 +50,9 @@ export function forkWebAppIconCandidates(url: string): string[] {
 type State = {
   slot: HTMLElement | null;
   badge: number;
-  chats: (ChatList & { port: MessagePort; frame: HTMLIFrameElement }) | null;
+  capture: { current: string; port: MessagePort; frame: HTMLIFrameElement } | null;
 };
-let state: State = { slot: null, badge: 0, chats: null };
+let state: State = { slot: null, badge: 0, capture: null };
 const listeners = new Set<() => void>();
 
 function update(next: Partial<State>) {
@@ -119,47 +118,28 @@ export function forkWebAppToggleLabel(platform: string): string {
   return isMacPlatform(platform) ? "⌃⇧Y" : "Ctrl+Shift+Y";
 }
 
-// The configured app may offer its own chat list. Keep it in memory only, scoped to
-// the current iframe document. A navigation closes the old message port.
-const ChatList = Schema.Struct({
-  current: Schema.String,
-  chats: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      title: Schema.String,
-      unread: Schema.Boolean,
-      busy: Schema.Boolean,
-    }),
-  ),
-});
-type ChatList = typeof ChatList.Type;
-const parseChatList = Schema.decodeUnknownOption(ChatList);
-export function useWebChats() {
-  return useSyncExternalStore(subscribe, () => state.chats);
-}
-export function connectWebChats(frame: HTMLIFrameElement, origin: string) {
+// Keep only the screenshot destination for the current iframe document.
+export function connectWebCapture(frame: HTMLIFrameElement, origin: string) {
   const { port1, port2 } = new MessageChannel();
   port1.onmessage = ({ data }) => {
-    const parsed = parseChatList(data);
-    if (!isSome(parsed)) return;
-    const { current, chats } = parsed.value;
-    if (!chats.some((c) => c.id === current)) return;
-    update({ chats: { current, chats, port: port1, frame } });
+    const current: unknown = data?.current;
+    if (typeof current !== "string" || !current) return;
+    update({ capture: { current, port: port1, frame } });
   };
   frame.contentWindow?.postMessage({ type: "t3-web-app:connect" }, origin, [port2]);
   return () => {
     port1.close();
-    if (state.chats?.port === port1) update({ chats: null });
+    if (state.capture?.port === port1) update({ capture: null });
   };
 }
 
 /** Pin screenshots at picker start, including the originating chat and document. */
 export function activeWebChatCapture() {
-  const target = state.chats;
+  const target = state.capture;
   if (!state.slot || !target || target.frame.getAttribute("aria-hidden") === "true") return null;
   return (captureId: string, dataUrl: string) =>
     new Promise<boolean>((resolve) => {
-      if (state.chats?.port !== target.port) return resolve(false);
+      if (state.capture?.port !== target.port) return resolve(false);
       const { port1, port2 } = new MessageChannel();
       const done = (ok: boolean) => {
         clearTimeout(timer);
