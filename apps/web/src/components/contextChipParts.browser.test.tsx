@@ -24,22 +24,6 @@ describe("FileChip", () => {
     expect(screen.container.querySelector("img")).toBeNull();
   });
 
-  it("shows a recorder clip's duration without renaming the file", async () => {
-    const name = "Voice-73s-10-02-01.449.wav";
-    await using screen = await render(
-      <AppAtomRegistryProvider>
-        <FileChip
-          name={name}
-          isVideo={false}
-          accessibleLabel={name}
-          tooltip={name}
-          onOpen={() => {}}
-        />
-      </AppAtomRegistryProvider>,
-    );
-    await expect.element(screen.getByRole("button", { name })).toHaveTextContent("1:13");
-  });
-
   it("keeps the upload status in its accessible label", async () => {
     await using screen = await render(
       <AppAtomRegistryProvider>

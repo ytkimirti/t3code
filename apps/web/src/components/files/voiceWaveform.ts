@@ -4,9 +4,12 @@ import { useEffect, useState } from "react";
 const peaks = new Map<string, number[]>();
 export const waveformBars = Array.from({ length: 36 }, (_, i) => String(i));
 
-export function recordingFile(wav: Uint8Array<ArrayBuffer>) {
-  const name = `recording-${Date.now()}.wav`;
-  const file = new File([wav], name, { type: "audio/wav" });
+export function recordingFile(
+  wav: Uint8Array<ArrayBuffer>,
+  marked?: { name: string; cues: Uint8Array<ArrayBuffer> },
+) {
+  const name = marked?.name ?? `recording-${Date.now()}.wav`;
+  const file = new File(marked ? [wav, marked.cues] : [wav], name, { type: "audio/wav" });
   peaks.set(name, recordingPeaks(wav.buffer, wav.byteOffset, wav.byteLength));
   if (peaks.size > 64) peaks.delete(peaks.keys().next().value!);
   return file;
@@ -14,7 +17,10 @@ export function recordingFile(wav: Uint8Array<ArrayBuffer>) {
 
 function recordingPeaks(buffer: ArrayBuffer, offset = 0, length = buffer.byteLength) {
   if (length <= 44 || length % 2 !== 0) return [];
-  const samples = new Int16Array(buffer, offset + 44, (length - 44) / 2);
+  // A Mac recording can carry screenshot cue points after its PCM data.
+  const bytes = new DataView(buffer, offset, length).getUint32(40, true);
+  if (bytes > length - 44 || bytes % 2 !== 0) return [];
+  const samples = new Int16Array(buffer, offset + 44, bytes / 2);
   const bars = waveformBars.length;
   const values = waveformBars.map((_, i) => {
     const end = Math.floor(((i + 1) * samples.length) / bars);

@@ -1,3 +1,4 @@
+import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { EnvironmentId } from "@t3tools/contracts";
@@ -147,7 +148,7 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   expect(attach.mock.calls[0]![1]).toBe("a");
   const file = attach.mock.calls[0]![0];
   expect(file.type).toBe("audio/wav");
-  expect(file.name).toMatch(/^Voice-\d+s-\d\d-\d\d-\d\d\.\d{3}\.wav$/);
+  expect(file.name).toMatch(/^Voice-\d+s-1c-\d\d-\d\d-\d\d\.\d{3}\.wav$/);
   const image = store.getComposerDraft(shot.target)!.images[0]!;
   expect(image.name).toMatch(/^Screenshot \d+\.\ds into Voice-/);
   expect(image.name).toContain(file.name.slice(-16, -4));
@@ -162,6 +163,8 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   );
   const decoded = await context.decodeAudioData(bytes.slice(0));
   expect(decoded.duration).toBeCloseTo((cue - 44) / 32_000, 3);
+  expect(wav.getUint32(4, true)).toBe(file.size - 8);
+  expect(voiceMessageDuration({ name: file.name, sizeBytes: file.size })).toBe((cue - 44) / 32_000);
 
   expect(new TextDecoder().decode(bytes.slice(0, 4))).toBe("RIFF");
   expect(new DataView(bytes).getUint32(24, true)).toBe(16000);
@@ -169,6 +172,11 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   await start("F18");
   window.dispatchEvent(new KeyboardEvent("keyup", { key: "F18" }));
   await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(2));
+  const plain = attach.mock.calls[1]![0];
+  expect(plain.name).toMatch(/^recording-\d{13}\.wav$/);
+  expect(voiceMessageDuration({ name: plain.name, sizeBytes: plain.size })).toBe(
+    (plain.size - 44) / 32_000,
+  );
   key();
   key();
   await expect.element(screen.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();

@@ -569,6 +569,7 @@ describe("ThreadTitleRegenerationService", () => {
   );
 
   it.effect.each([
+    { prefix: "", name: "recording-1734300000000.wav", mimeType: "audio/wav", mixed: false },
     { prefix: "", name: "note.WAV", mimeType: "application/octet-stream", mixed: false },
     { prefix: "Ultrathink:\n", name: "Voice-7s.wav", mimeType: "audio/wav", mixed: false },
     {
@@ -661,6 +662,8 @@ describe("ThreadTitleRegenerationService", () => {
             requestId: job.value.commandId,
             kind: job.value.request.kind,
           });
+          const titled = yield* threads.getThreadProjection(threadId);
+          assert.equal(titled.thread.lastTitleRegeneration?.status, "renamed");
           assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
           assert.deepInclude(harness.generateThreadTitle.mock.calls[0]?.[0], {
             message: mixed

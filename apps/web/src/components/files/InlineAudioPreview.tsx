@@ -75,6 +75,7 @@ export function InlineAudioPreview(props: {
       <AudioPreview
         compact
         probeWav={
+          props.voiceDuration == null &&
           asset._tag === "Success" &&
           (/\.wave?$/i.test(props.name) ||
             (resource?._tag === "attachment" &&

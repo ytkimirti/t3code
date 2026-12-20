@@ -100,7 +100,10 @@ const make = Effect.gen(function* () {
   const complete = (input: {
     readonly threadId: ThreadId;
     readonly requestId: CommandId;
-    readonly kind: { readonly type: "initial" | "regenerate" };
+    readonly kind: {
+      readonly type: "initial" | "regenerate";
+      readonly voice?: boolean | undefined;
+    };
     readonly outcome: Outcome;
   }) =>
     threads
@@ -110,7 +113,7 @@ const make = Effect.gen(function* () {
         threadId: input.threadId,
         requestId: input.requestId,
         ...(input.outcome.status === "renamed" ? { title: input.outcome.title } : {}),
-        ...(input.kind.type === "regenerate"
+        ...(input.kind.type === "regenerate" || input.kind.voice
           ? {
               outcome: {
                 status: input.outcome.status,
