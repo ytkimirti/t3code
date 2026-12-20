@@ -1,11 +1,11 @@
-import { useAtomMount } from "@effect/atom-react";
+import { useAtomMount, useAtomSet } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
 import { type ScopedThreadRef } from "@t3tools/contracts";
-import { use } from "react";
+import { use, useEffect } from "react";
 import { HiddenThreadContext } from "./backgroundThread";
 import { Atom } from "effect/reactivity";
 
@@ -15,6 +15,7 @@ import { getDocumentActivity, subscribeDocumentActivity } from "../../lib/docume
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { useUiStateStore } from "../../uiStateStore";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
+import { recentThreadViewsAtom, recordThreadView } from "../../state/recentThreadKeepAlive";
 import { threadOpens } from "~/state/threadOpens";
 
 // A thread pop-out is viewed through its own window, so each window has its own tracker.
@@ -91,6 +92,12 @@ function threadVisitTrackerFor(view: Window) {
 // it outside React, so ChatView keeps reading the quiet shell.
 export function ThreadVisitWatermark(props: { readonly threadRef: ScopedThreadRef }) {
   const hidden = use(HiddenThreadContext);
+  const key = threadKey(props.threadRef);
+  const updateViews = useAtomSet(recentThreadViewsAtom);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the live subscription registry in step with the visible chat, including pop-outs.
+  useEffect(() => {
+    if (!hidden) updateViews((previous) => recordThreadView(previous, key));
+  }, [hidden, key, updateViews]);
   useAtomMount(threadVisitTrackerFor(useOwnerWindow())(hidden ? null : props.threadRef));
   useThreadHtmlPreviewTheme(props.threadRef);
   return null;

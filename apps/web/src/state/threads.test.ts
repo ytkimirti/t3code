@@ -7,6 +7,7 @@ import {
   type ConnectionCatalogEntry,
 } from "@t3tools/client-runtime/connection";
 import type { EnvironmentCatalogState } from "@t3tools/client-runtime/state/connections";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import {
@@ -28,10 +29,15 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { resolveBackgroundThreadRequest } from "../components/backgroundThreadAnnouncement";
 import { desktopLocalConnectionId } from "../connection/desktopLocal";
+import {
+  createRecentThreadKeepAliveAtom,
+  recentThreadCandidates,
+  recordThreadView,
+} from "./recentThreadKeepAlive";
 import { makeThreadProjectionFixture } from "../test-fixtures";
 import {
   createLocalKeepAliveEnvironmentIdsAtom,
@@ -422,5 +428,80 @@ describe("createRunningThreadKeepAliveAtom", () => {
       request: "input",
       requestId: "req-input",
     });
+  });
+});
+
+describe("recent thread streams", () => {
+  it("prioritizes actual visits across live machines and bounds speculative reads to visible chats", () => {
+    const threads = Array.from({ length: 9 }, (_, index) => ({
+      ...presentThreadShell(REMOTE, fullShell(String(index), "idle")),
+      latestUserMessageAt: `2026-06-20T00:0${index}:00.000Z`,
+    }));
+    const key = (environmentId: EnvironmentId, id: string) =>
+      threadKey({ environmentId, threadId: ThreadId.make(id) });
+    const remote = (id: string) => key(REMOTE, id);
+    const local = key(LOCAL, "0");
+    const views = [remote("0"), local, remote("0"), key(SSH, "0")].reduce(
+      recordThreadView,
+      [] as readonly string[],
+    );
+    const rows = [
+      ...threads.slice(0, 7),
+      { ...threads[7]!, settledOverride: "settled" as const },
+      { ...threads[8]!, snoozedUntil: "2026-06-21T00:00:00.000Z" },
+      presentThreadShell(LOCAL, fullShell("0", "idle")),
+      presentThreadShell(SSH, fullShell("0", "running")),
+    ];
+    expect(
+      recentThreadCandidates(rows, new Set([LOCAL, REMOTE]), views, "2026-06-20T01:00:00.000Z"),
+    ).toEqual([remote("0"), local, remote("6"), remote("5"), remote("4")]);
+  });
+
+  it("shares live streams across switches, serializes cold opens and releases evicted chats", async () => {
+    vi.useFakeTimers();
+    const registry = AtomRegistry.make();
+    try {
+      const starts: string[] = [];
+      const active = new Set<string>();
+      const loading = Atom.family((key: string) => Atom.make(key !== "ready").pipe(Atom.keepAlive));
+      const stream = Atom.family((key: string) =>
+        Atom.make((get) => {
+          starts.push(key);
+          active.add(key);
+          get.addFinalizer(() => active.delete(key));
+          return loading(key);
+        }).pipe(Atom.setIdleTTL(0)),
+      );
+      const pending = Atom.family((key: string) =>
+        Atom.make((get) => get(get(stream(key)))).pipe(Atom.setIdleTTL(0)),
+      );
+      const candidates = Atom.make<readonly string[]>(["a", "b", "ready", "c"]);
+      const views = Atom.make<readonly string[]>(["a"]);
+      const keep = createRecentThreadKeepAliveAtom({ candidates, views, pending });
+      const release = registry.mount(keep);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect([...active]).toEqual(["a"]);
+      registry.set(loading("a"), false);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect([...active]).toEqual(["a", "b"]);
+      registry.set(views, ["c", "a"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(active.has("c")).toBe(true);
+      registry.set(views, ["a", "c"]);
+      registry.set(loading("c"), false);
+      registry.set(loading("b"), false);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(active).toEqual(new Set(["a", "b", "c", "ready"]));
+      expect(starts).toEqual(["a", "b", "c", "ready"]);
+      registry.set(candidates, ["a"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect([...active]).toEqual(["a"]);
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(active.size).toBe(0);
+    } finally {
+      registry.dispose();
+      vi.useRealTimers();
+    }
   });
 });
