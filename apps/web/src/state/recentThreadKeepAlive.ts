@@ -108,7 +108,7 @@ export function createRecentThreadKeepAliveAtom(input: {
   return Atom.make((get): readonly string[] => {
     const keys = get(input.candidates);
     const views = get(input.views);
-    const previous = Option.getOrUndefined(get.self<readonly string[]>()) ?? [];
+    const previous: readonly string[] = Option.getOrUndefined(get.self<readonly string[]>()) ?? [];
     const held = keys.filter((key) => previous.includes(key) || views[0] === key);
     let busy = false;
     for (const key of held) {
