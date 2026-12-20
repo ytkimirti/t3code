@@ -4,10 +4,13 @@ import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 
-function Count({ value }: { value: number | string }) {
+function ViewLabel({ label, count }: { label: string; count: number | string }) {
   return (
-    <span className="min-w-4.5 rounded-full bg-foreground/7 px-1.5 text-center text-xs leading-4.5 tabular-nums text-muted-foreground">
-      {value}
+    <span className="inline-flex items-center gap-1.5 ps-1.5 pe-1">
+      {label}
+      <span className="min-w-4.5 rounded-full bg-foreground/7 px-1.5 text-center text-xs leading-4.5 tabular-nums text-muted-foreground">
+        {count}
+      </span>
     </span>
   );
 }
@@ -41,10 +44,10 @@ export function ScheduledTasksToolbar({
         }}
       >
         <Toggle value="tasks">
-          {gt`Tasks`} <Count value={taskCount} />
+          <ViewLabel label={gt`Tasks`} count={taskCount} />
         </Toggle>
         <Toggle value="runs">
-          {gt`Runs`} <Count value={runCount} />
+          <ViewLabel label={gt`Runs`} count={runCount} />
         </Toggle>
       </ToggleGroup>
       <InputGroup className="order-last min-w-0 basis-full @lg:order-none @lg:ms-auto @lg:max-w-64 @lg:basis-0 @lg:flex-1">

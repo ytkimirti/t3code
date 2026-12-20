@@ -32,6 +32,15 @@ it("aligns the view switch with the search and create controls and wraps search 
     expect(box.top).toBeCloseTo(desktop.top);
     expect(box.height).toBeCloseTo(desktop.height);
   }
+  for (const toggle of [screen.getByRole("button", { name: "Tasks 16" }), runs]) {
+    const button = toggle.element();
+    const bounds = button.getBoundingClientRect();
+    const content = document.createRange();
+    content.selectNodeContents(button.firstElementChild!);
+    const inner = content.getBoundingClientRect();
+    expect(inner.left - bounds.left).toBeGreaterThanOrEqual(10);
+    expect(bounds.right - inner.right).toBeGreaterThanOrEqual(9);
+  }
   await userEvent.click(runs);
   expect(change).toHaveBeenCalledWith(true);
   await page.viewport(390, 600);
