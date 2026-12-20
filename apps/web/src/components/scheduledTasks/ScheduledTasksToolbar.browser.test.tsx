@@ -8,7 +8,7 @@ it("aligns the view switch with the search and create controls and wraps search 
   const change = vi.fn();
   await page.viewport(920, 600);
   await using screen = await render(
-    <div className="@container">
+    <div className="@container mx-6.5">
       <ScheduledTasksToolbar
         history={false}
         taskCount={16}
@@ -43,7 +43,10 @@ it("aligns the view switch with the search and create controls and wraps search 
   }
   await userEvent.click(runs);
   expect(change).toHaveBeenCalledWith(true);
-  await page.viewport(390, 600);
+  await page.viewport(360, 600);
+  expect(views.element().getBoundingClientRect().top).toBeCloseTo(
+    create.element().getBoundingClientRect().top,
+  );
   expect(rect().top).toBeGreaterThanOrEqual(create.element().getBoundingClientRect().bottom);
   expect(views.element().getBoundingClientRect().right).toBeLessThan(
     create.element().getBoundingClientRect().left,
