@@ -8,9 +8,27 @@ import {
   encodeSpeechPcm16,
   encodeSpeechPcmRequest,
   resolveSpeechVocabulary,
+  voiceMessageDuration,
 } from "./speech.ts";
 
 describe("speech PCM request framing", () => {
+  it("recognizes existing Mac clips and excludes screenshot markers from new clip durations", () => {
+    const clip = { name: "Voice-18s-10-49-27.777.wav", sizeBytes: 564_480, mimeType: "audio/wav" };
+    expect(voiceMessageDuration(clip)).toBe(17.638625);
+    expect(
+      voiceMessageDuration({
+        ...clip,
+        name: "Voice-18s-2c-10-49-27.777.wav",
+        sizeBytes: clip.sizeBytes + 60,
+      }),
+    ).toBe(17.638625);
+    expect(
+      voiceMessageDuration({ ...clip, name: "Voice-18s-2c-10-49-27.777.wav", sizeBytes: 104 }),
+    ).toBeNull();
+    expect(voiceMessageDuration({ ...clip, name: "interview.wav" })).toBeNull();
+    expect(voiceMessageDuration({ ...clip, mimeType: "text/plain" })).toBeNull();
+  });
+
   it("round-trips options and unaligned PCM without changing audio bytes", () => {
     const pcm = new Uint8Array(new Float32Array([0.25, -0.5]).buffer);
     const options = { ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, speechLanguage: "fr" };

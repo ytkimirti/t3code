@@ -3970,8 +3970,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
   });
 
-  // The title model cannot hear a voice message, so a thread opened by one is named from metadata
-  // alone. Once the first reply shows what was asked, title the thread again from the conversation.
+  // The initial voice job waits for a finished reply. Regenerate from the conversation only
+  // if it already settled without a title, never while it or a manual request is in flight.
   const retitleVoiceThread = Effect.fn("Orchestrator.retitleVoiceThread")(function* (
     threadId: ThreadId,
     run: OrchestrationV2Run,
@@ -4004,9 +4004,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ).trim();
     if (
       (prose.length > 0 && !isAttachmentOnlyBootstrapPrompt(prose)) ||
-      // false: title generation settled the seed; a pending request: one is on its way.
-      // Anything else was chosen by the user or a launch and stays.
-      !(thread.titleRenamed === false || thread.titleRegeneration != null)
+      thread.titleRegeneration != null ||
+      thread.titleRenamed !== false ||
+      thread.lastTitleRegeneration?.status === "renamed"
     )
       return;
     const now = yield* DateTime.now;

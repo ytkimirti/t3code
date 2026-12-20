@@ -1,3 +1,4 @@
+import { encodeSpeechWav } from "@t3tools/shared/speech";
 import { type MarkedText, resolveMarkedText } from "@t3tools/client-runtime/errors";
 import { msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, LockKeyholeIcon, XIcon } from "lucide-react";
@@ -14,6 +15,7 @@ import { useThreadPopoutStore } from "../../threadPopoutStore";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { chooseRecordingMicrophone } from "../../speech/browserMicrophones";
 import { createBrowserPcmCapture } from "../../speech/browserPcmCapture";
+import { recordingFile } from "../files/voiceWaveform";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
@@ -50,45 +52,26 @@ function listenForStop(signal: AbortSignal) {
 }
 
 function voiceFile(samples: Float32Array, clip: string, offsets: number[]) {
-  // The capture worklet delivers mono 16 kHz floats. Write a lossless PCM16 WAV.
-  const dataEnd = 44 + samples.length * 2;
-  const buffer = new ArrayBuffer(dataEnd + (offsets.length ? 12 + offsets.length * 24 : 0));
-  const view = new DataView(buffer);
-  const tag = (at: number, value: string) =>
-    new Uint8Array(buffer, at, 4).set(new TextEncoder().encode(value));
-  tag(0, "RIFF");
-  view.setUint32(4, buffer.byteLength - 8, true);
-  tag(8, "WAVE");
-  tag(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, 16_000, true);
-  view.setUint32(28, 32_000, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  tag(36, "data");
-  view.setUint32(40, dataEnd - 44, true);
-  for (let index = 0; index < samples.length; index++) {
-    const sample = Math.max(-1, Math.min(1, samples[index]!));
-    view.setInt16(44 + index * 2, Math.round(sample * (sample < 0 ? 32768 : 32767)), true);
-  }
-  // RIFF cue points follow the audio, so readers that only understand PCM can ignore them.
-  if (offsets.length) {
-    tag(dataEnd, "cue ");
-    view.setUint32(dataEnd + 4, 4 + offsets.length * 24, true);
-    view.setUint32(dataEnd + 8, offsets.length, true);
-    offsets.forEach((seconds, index) => {
-      const at = dataEnd + 12 + index * 24;
-      const sample = Math.min(samples.length - 1, Math.round(seconds * 16_000));
-      view.setUint32(at, index + 1, true);
-      view.setUint32(at + 4, sample, true);
-      tag(at + 8, "data");
-      view.setUint32(at + 20, sample, true);
-    });
-  }
+  const wav = encodeSpeechWav(samples);
+  if (!offsets.length) return recordingFile(wav);
+
+  // Keep the screenshot positions in the WAV without copying the PCM into a larger buffer.
+  const cues = new Uint8Array(12 + offsets.length * 24);
+  new DataView(wav.buffer).setUint32(4, wav.byteLength + cues.byteLength - 8, true);
+  const view = new DataView(cues.buffer);
+  view.setUint32(0, 0x63756520, false); // "cue "
+  view.setUint32(4, cues.byteLength - 8, true);
+  view.setUint32(8, offsets.length, true);
+  offsets.forEach((seconds, index) => {
+    const at = 12 + index * 24;
+    const sample = Math.min(samples.length - 1, Math.round(seconds * 16_000));
+    view.setUint32(at, index + 1, true);
+    view.setUint32(at + 4, sample, true);
+    view.setUint32(at + 8, 0x64617461, false); // "data"
+    view.setUint32(at + 20, sample, true);
+  });
   const duration = Math.ceil(samples.length / 16_000);
-  return new File([buffer], `Voice-${duration}s-${clip}.wav`, { type: "audio/wav" });
+  return recordingFile(wav, { name: `Voice-${duration}s-${offsets.length}c-${clip}.wav`, cues });
 }
 
 // A draft without an upload id would reload as an unrecoverable “attach again” chip.

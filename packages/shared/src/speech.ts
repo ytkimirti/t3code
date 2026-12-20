@@ -262,12 +262,23 @@ export function voiceMessageDuration(file: {
 }): number | null {
   if (
     (file.mimeType && file.mimeType !== "audio/wav") ||
-    !/^(?:Voice(?: [1-9]\d*)?|recording-\d{13})\.wav$/.test(file.name) ||
     file.sizeBytes <= 44 ||
     file.sizeBytes % 2 !== 0
   )
     return null;
-  return (file.sizeBytes - 44) / 32_000;
+  const bytes = file.sizeBytes - 44;
+  if (/^(?:Voice(?: [1-9]\d*)?|recording-\d{13})\.wav$/.test(file.name)) return bytes / 32_000;
+
+  // Mac notes include the clock used to pair screenshots. New clips also encode the number
+  // of RIFF cue points so a duration can be shown without fetching the audio.
+  const clip = /^Voice-([1-9]\d{0,2})s-(?:([1-9]\d{0,4})c-)?\d{2}-\d{2}-\d{2}\.\d{3}\.wav$/.exec(
+    file.name,
+  );
+  if (!clip) return null;
+  const cueBytes = clip[2] ? 12 + 24 * Number(clip[2]) : 0;
+  const seconds = (bytes - cueBytes) / 32_000;
+  // Older clips omit the count. Their actual PCM can end just before a whole second.
+  return seconds > 0 ? Math.min(seconds, Number(clip[1])) : null;
 }
 
 /** 16 kHz mono PCM: Float32 bytes, or the 16-bit samples a phone records. */
