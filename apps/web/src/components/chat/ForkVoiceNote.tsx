@@ -371,7 +371,7 @@ export function ForkVoiceNote({
       if (
         current &&
         event.metaKey &&
-        event.code === "Slash" &&
+        (event.code === "Slash" || event.key === "Enter") &&
         !event.altKey &&
         !event.ctrlKey &&
         !event.shiftKey &&
@@ -379,7 +379,7 @@ export function ForkVoiceNote({
       ) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (!event.repeat && !current.saving && current.startedAt !== null) {
+        if (!event.repeat && current.startedAt !== null) {
           clearInterrupt();
           current.sendNext();
         }

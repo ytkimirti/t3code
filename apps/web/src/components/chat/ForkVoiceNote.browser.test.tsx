@@ -273,35 +273,39 @@ it("sends a finished voice note only while its composer is still active", async 
     stack,
     "elsewhere",
   );
-  const slash = (key: string) =>
+  const chord = (key: string, repeat = false) =>
     !window.dispatchEvent(
       new KeyboardEvent("keydown", {
         key,
-        code: "Slash",
+        code: key === "Enter" ? "Enter" : "Slash",
+        repeat,
         metaKey: true,
         cancelable: true,
       }),
     );
-  expect(slash("/")).toBe(false);
+  expect(chord("/")).toBe(false);
+  expect(chord("Enter")).toBe(false);
   expect(sendNext).not.toHaveBeenCalled();
-  for (const typed of ["/", "."]) {
+  for (const [index, typed] of ["/", ".", "Enter"].entries()) {
     await start("F18");
     const pending = readVoiceSnapShot("shot")!;
-    expect(slash(typed)).toBe(true);
+    expect(chord(typed)).toBe(true);
+    expect(chord(typed, true)).toBe(true);
+    expect(sendNext).toHaveBeenCalledTimes(index);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "F18" }));
     expect(pendingDraftWork.has("elsewhere")).toBe(true);
     pending.settled();
-    await vi.waitFor(() => expect(sendNext).toHaveBeenCalledTimes(typed === "/" ? 1 : 2));
+    await vi.waitFor(() => expect(sendNext).toHaveBeenCalledTimes(index + 1));
     expect(sendNext).toHaveBeenLastCalledWith(attach.mock.calls.at(-1)![0], "elsewhere");
     expect(pendingDraftWork.has("elsewhere")).toBe(false);
   }
   await start("F18");
   const waiting = readVoiceSnapShot("waiting")!;
-  slash("/");
+  chord("Enter");
   await screen.rerender(view("changed"));
   waiting.settled();
-  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(3));
-  expect(sendNext).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(4));
+  expect(sendNext).toHaveBeenCalledTimes(3);
   expect(mic).toHaveBeenCalled();
   expect(background).not.toHaveBeenCalled();
 });
