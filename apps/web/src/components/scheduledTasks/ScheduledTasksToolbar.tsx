@@ -6,7 +6,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 
 function ViewLabel({ label, count }: { label: string; count: number | string }) {
   return (
-    <span className="inline-flex items-center gap-1.5 ps-0.5 pe-px @sm:ps-1.5 @sm:pe-1">
+    <span className="inline-flex items-center gap-1 @max-sm:text-sm @sm:gap-1.5 @sm:ps-1.5 @sm:pe-1">
       {label}
       <span className="min-w-4.5 rounded-full bg-foreground/7 px-1.5 text-center text-xs leading-4.5 tabular-nums text-muted-foreground">
         {count}
