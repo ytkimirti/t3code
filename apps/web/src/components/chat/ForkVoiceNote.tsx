@@ -7,6 +7,7 @@ import {
   type ComposerThreadTarget,
   useComposerDraftStore,
 } from "../../composerDraftStore";
+import { holdDesktopActivity } from "../../lib/holdDesktopActivity";
 import { setVoiceSnapShotReader } from "../../lib/desktopSnapShot";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useThreadPopoutStore } from "../../threadPopoutStore";
@@ -88,6 +89,24 @@ function voiceFile(samples: Float32Array, clip: string, offsets: number[]) {
   }
   const duration = Math.ceil(samples.length / 16_000);
   return new File([buffer], `Voice-${duration}s-${clip}.wav`, { type: "audio/wav" });
+}
+
+// A draft without an upload id would reload as an unrecoverable “attach again” chip.
+// Track the File across draft moves even if the recording composer unmounts.
+function protectPendingVoiceNote(file: File) {
+  if (!window.desktopBridge) return;
+  const pending = () =>
+    Object.values(useComposerDraftStore.getState().draftsByThreadKey).some((draft) =>
+      draft.files.some((entry) => entry.file === file && !entry.uploadedAttachmentId),
+    );
+  if (!pending()) return;
+  const upload = new AbortController();
+  holdDesktopActivity(upload.signal);
+  const unsubscribe = useComposerDraftStore.subscribe((state, previous) => {
+    if (state.draftsByThreadKey === previous.draftsByThreadKey || pending()) return;
+    unsubscribe();
+    upload.abort();
+  });
 }
 
 type Note = {
@@ -295,6 +314,7 @@ export function ForkVoiceNote({
         }
         const file = voiceFile(samples, clip, offsets);
         await attach(file, target);
+        protectPendingVoiceNote(file);
         if (signal.aborted) return;
         // A cancelled or rejected note leaves ordinary screenshots, never dangling timestamps.
         useComposerDraftStore.getState().renameImages(target, names);

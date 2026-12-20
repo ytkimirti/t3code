@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import { render } from "../../../test/render";
+import { EnvironmentId } from "@t3tools/contracts";
+import { fakeTimers, render, stubGlobal } from "../../../test/render";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { readVoiceSnapShot } from "../../lib/desktopSnapShot";
@@ -100,8 +101,40 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
     },
   ]);
   expect(store.getComposerDraft(shot.target)?.images[0]?.name).toBe("window.png");
-  shot.settled();
-  await vi.waitFor(() => expect(attach).toHaveBeenCalledOnce());
+  {
+    using _desktop = stubGlobal("desktopBridge", {});
+    using _timers = fakeTimers();
+    const activity = vi.fn();
+    window.addEventListener("fork:activity", activity);
+    try {
+      attach.mockImplementationOnce(async (file) => {
+        store.addFiles(shot.target, [
+          {
+            id: "voice",
+            type: "file",
+            file,
+            name: file.name,
+            sizeBytes: file.size,
+            mimeType: file.type,
+          },
+        ]);
+      });
+      shot.settled();
+      await vi.waitFor(() => expect(pendingDraftWork.has("a")).toBe(false));
+      expect(attach).toHaveBeenCalledOnce();
+      // Recording is over and another draft is open, but the only copy is still in memory.
+      activity.mockClear();
+      vi.advanceTimersByTime(150_000);
+      expect(activity).toHaveBeenCalledTimes(10);
+      store.setFileUpload(shot.target, "voice", EnvironmentId.make("local"), "pending-voice");
+      activity.mockClear();
+      vi.advanceTimersByTime(150_000);
+      expect(activity).not.toHaveBeenCalled();
+    } finally {
+      store.removeFile(shot.target, "voice");
+      window.removeEventListener("fork:activity", activity);
+    }
+  }
   await screen.rerender(view("a"));
   expect(attach.mock.calls[0]![1]).toBe("a");
   const file = attach.mock.calls[0]![0];
