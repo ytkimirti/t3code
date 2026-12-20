@@ -80,6 +80,7 @@ it("attaches microphone samples as a WAV on double tap or hold and drops cancell
   key();
   expect(mic).not.toHaveBeenCalled();
   await start("F17");
+  expect(key("Enter")).toBe(false);
   window.dispatchEvent(new Event("blur"));
   const shot = readVoiceSnapShot("shot")!;
   expect(shot.target).toBe("a");
@@ -208,6 +209,7 @@ it("routes background and pop-out recordings to their original draft", async () 
   const store = useComposerDraftStore.getState();
   const send = (detail: string) => window.dispatchEvent(new CustomEvent("fork:voice", { detail }));
   send("hold");
+  expect(key("Enter")).toBe(false);
   expect(pendingDraftWork.has("b")).toBe(true);
   send("cancel");
   expect(pendingDraftWork.has("b")).toBe(false);
@@ -273,13 +275,13 @@ it("sends a finished voice note only while its composer is still active", async 
     stack,
     "elsewhere",
   );
-  const chord = (key: string, repeat = false) =>
+  const chord = (key: string, repeat = false, metaKey = true) =>
     !window.dispatchEvent(
       new KeyboardEvent("keydown", {
         key,
         code: key === "Enter" ? "Enter" : "Slash",
         repeat,
-        metaKey: true,
+        metaKey,
         cancelable: true,
       }),
     );
@@ -289,10 +291,12 @@ it("sends a finished voice note only while its composer is still active", async 
   for (const [index, typed] of ["/", ".", "Enter"].entries()) {
     await start("F18");
     const pending = readVoiceSnapShot("shot")!;
-    expect(chord(typed)).toBe(true);
-    expect(chord(typed, true)).toBe(true);
+    const meta = typed !== ".";
+    expect(chord(typed, false, meta)).toBe(true);
+    expect(chord(typed, true, meta)).toBe(true);
     expect(sendNext).toHaveBeenCalledTimes(index);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "F18" }));
+    expect(key("Enter")).toBe(false);
     expect(pendingDraftWork.has("elsewhere")).toBe(true);
     pending.settled();
     await vi.waitFor(() => expect(sendNext).toHaveBeenCalledTimes(index + 1));

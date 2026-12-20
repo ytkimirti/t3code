@@ -674,7 +674,7 @@ it("cites with the keyboard and sends one voice clip with the comment before wra
   expect(hold.defaultPrevented).toBe(true);
   await vi.waitFor(() => expect(_mic).toHaveBeenCalledTimes(1));
   await expect.element(page.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
-  await userEvent.keyboard("{Meta>}/{/Meta}");
+  await userEvent.keyboard("{Enter}");
   window.dispatchEvent(new KeyboardEvent("keyup", { key: "F18" }));
   await vi.waitFor(
     () => {

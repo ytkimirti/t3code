@@ -208,6 +208,7 @@ export function ForkVoiceNote({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the window shortcut and microphone for exactly one draft
   useLayoutEffect(() => {
     let current: Note | null = null;
+    let hold: "foreground" | "background" | undefined;
     let lastTap = -Infinity;
     let interruptTimer: number | undefined;
     const selecting = new Set<string>();
@@ -256,6 +257,7 @@ export function ForkVoiceNote({
           recording = null;
         }
         current = null;
+        hold = undefined;
         lastTap = -Infinity;
         pendingDraftWork.end(draftKey);
         setNote((note) => (note?.cancel === cancel ? null : note));
@@ -366,11 +368,11 @@ export function ForkVoiceNote({
           ]),
         );
     };
-    const down = (event: KeyboardEvent) => {
-      // Karabiner holds Command with F18. Slash is the same physical key on Turkish Q.
+    const down = (event: KeyboardEvent, background = false) => {
+      // Karabiner can emit F18 in place of Right Command, leaving Enter and Slash unmodified.
       if (
         current &&
-        event.metaKey &&
+        (event.metaKey || hold === "foreground") &&
         (event.code === "Slash" || event.key === "Enter") &&
         !event.altKey &&
         !event.ctrlKey &&
@@ -409,6 +411,7 @@ export function ForkVoiceNote({
           return;
         }
         lastTap = -Infinity;
+        if (!tap) hold = background ? "background" : "foreground";
         start(tap);
       } else {
         lastTap = -Infinity;
@@ -416,26 +419,27 @@ export function ForkVoiceNote({
       }
     };
     const up = (event: KeyboardEvent) => {
-      if (event.key !== "F18" || !current || current.locked) return;
+      if (event.key !== "F18" || !current || hold !== "foreground") return;
+      hold = undefined;
       current.finish();
       event.preventDefault();
       event.stopImmediatePropagation();
     };
     const blur = () => {
+      hold = undefined;
       lastTap = -Infinity;
       if (current && !current.locked) current.finish();
     };
-    let backgroundHold = false;
     const background = (event: Event) => {
       const action: unknown = (event as CustomEvent<unknown>).detail;
       if (action === "reset") lastTap = -Infinity;
-      if (action === "interrupt" && backgroundHold) interruptHold();
+      if (action === "interrupt" && hold === "background") interruptHold();
       if (action === "release" || action === "cancel") {
-        if (backgroundHold && current && !current.locked && !current.saving) {
+        if (hold === "background" && current && !current.saving) {
+          hold = undefined;
           if (action === "cancel") current.cancel();
           else current.finish();
         }
-        backgroundHold = false;
       } else if (action === "tap" || action === "hold") {
         if (!current) {
           const { popouts, workingKey } = useThreadPopoutStore.getState();
@@ -445,9 +449,7 @@ export function ForkVoiceNote({
             return;
           }
         }
-        const wasIdle = !current;
-        down(new KeyboardEvent("keydown", { key: action === "tap" ? "F17" : "F18" }));
-        if (action === "hold" && wasIdle) backgroundHold = !!current;
+        down(new KeyboardEvent("keydown", { key: action === "tap" ? "F17" : "F18" }), true);
       }
     };
     window.addEventListener("fork:voice", background);
