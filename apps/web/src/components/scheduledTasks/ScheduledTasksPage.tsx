@@ -14,10 +14,6 @@ import {
   CirclePauseIcon,
   CircleXIcon,
   Clock3Icon,
-  HistoryIcon,
-  ListIcon,
-  PlusIcon,
-  SearchIcon,
   XIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -48,9 +44,8 @@ import {
 } from "../settings/scheduledTasksSettings.logic";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { SidebarInset } from "../ui/sidebar";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { ScheduledTasksToolbar } from "./ScheduledTasksToolbar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { grouped, dayStart, runTone, workspaceRuns, type Run } from "./runHistory";
@@ -387,60 +382,26 @@ function TaskWorkspace() {
           key={history ? "history" : "tasks"}
         >
           <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <InputGroup className="min-w-0 basis-full @lg:min-w-36 @lg:basis-0 @lg:flex-1 **:[input]:h-9 sm:**:[input]:h-8">
-                <InputGroupAddon>
-                  <SearchIcon className="size-4" />
-                </InputGroupAddon>
-                <InputGroupInput
-                  type="search"
-                  value={query}
-                  onChange={(e) => {
-                    selectDay(null);
-                    setQuery(e.currentTarget.value);
-                  }}
-                  placeholder={gt`Search`}
-                  aria-label={gt`Search`}
-                />
-              </InputGroup>
-              <ToggleGroup
-                variant="segmented"
-                size="segmented"
-                aria-label={label}
-                value={[history ? "runs" : "tasks"]}
-                onValueChange={(v) => {
-                  if (v[0]) {
-                    selectDay(null);
-                    setHistory(v[0] === "runs");
-                    setFilter(null);
-                  }
-                }}
-              >
-                <Toggle value="tasks">
-                  <ListIcon />
-                  {gt`Tasks`}{" "}
-                  <span className="tabular-nums text-muted-foreground">{tasks.length}</span>
-                </Toggle>
-                <Toggle value="runs">
-                  <HistoryIcon />
-                  {gt`Runs`}{" "}
-                  <span className="tabular-nums text-muted-foreground">
-                    {runs.length}
-                    {snapshots.some((s) => s.snapshot.moreRuns) ? "+" : ""}
-                  </span>
-                </Toggle>
-              </ToggleGroup>
-              <Button
-                size="sm"
-                disabled={!first}
-                onClick={() =>
-                  first && setEditor({ environmentId: first.environmentId, task: null })
-                }
-              >
-                <PlusIcon />
-                {gt`New task`}
-              </Button>
-            </div>
+            <ScheduledTasksToolbar
+              history={history}
+              taskCount={tasks.length}
+              runCount={`${runs.length}${snapshots.some((s) => s.snapshot.moreRuns) ? "+" : ""}`}
+              query={query}
+              onQueryChange={(value) => {
+                selectDay(null);
+                setQuery(value);
+              }}
+              onViewChange={(showRuns) => {
+                selectDay(null);
+                setHistory(showRuns);
+                setFilter(null);
+              }}
+              onCreate={
+                first
+                  ? () => setEditor({ environmentId: first.environmentId, task: null })
+                  : undefined
+              }
+            />
             <div className="min-w-0">
               {partial && !history ? (
                 <p className="px-3 text-xs text-muted-foreground">{gt`Latest run per task`}</p>
