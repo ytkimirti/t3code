@@ -13,6 +13,7 @@ import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings"
 import { isElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
+import { forkVoiceNoteTakes } from "./forkVoiceKey";
 import { backgroundVoiceInput } from "./voiceInputSession";
 
 const HOLD_THRESHOLD_MS = 300;
@@ -226,17 +227,22 @@ export function useDictationShortcut(input: ShortcutInput) {
       }
       const { keybindings, terminalOpen, modelPickerOpen, disabled } = current.current;
       const previewFocus = current.current.previewFocus ?? false;
-      const command = resolveShortcutCommand(event, keybindings, {
-        matchCommand: (candidate) => candidate === "composer.dictation",
-        readContext: () => ({
-          terminalFocus: getTerminalFocusOwner(view.document) !== null,
-          terminalOpen,
-          modelPickerOpen,
-          previewFocus,
-          previewOpen: previewFocus,
-          ...(previewFocus ? { editableFocus: true } : {}),
-        }),
-      });
+      // Fork: right Command (F18) dictates into editors the fork's voice note does not serve.
+      const forkKey = event.key === "F18";
+      if (forkKey && forkVoiceNoteTakes(view)) return;
+      const command = forkKey
+        ? "composer.dictation"
+        : resolveShortcutCommand(event, keybindings, {
+            matchCommand: (candidate) => candidate === "composer.dictation",
+            readContext: () => ({
+              terminalFocus: getTerminalFocusOwner(view.document) !== null,
+              terminalOpen,
+              modelPickerOpen,
+              previewFocus,
+              previewOpen: previewFocus,
+              ...(previewFocus ? { editableFocus: true } : {}),
+            }),
+          });
       if (command !== "composer.dictation") return;
       const canStart = speech.state.phase === "idle" || speech.state.phase === "error";
       if (canStart && (!speech.available || disabled)) return;
@@ -256,7 +262,7 @@ export function useDictationShortcut(input: ShortcutInput) {
         code: event.code || event.key,
         modifiers: ["Alt", "Control", "Meta", "Shift"].filter((key) => event.getModifierState(key)),
         startedAt: performance.now(),
-        mode,
+        mode: forkKey ? "hold" : mode,
         starting: speech.start(),
         recording: speech.bindRecording(),
       });

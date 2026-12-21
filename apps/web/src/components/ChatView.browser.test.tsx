@@ -14,7 +14,6 @@ import {
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
-import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -111,6 +110,10 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 vi.mock(import("~/env"), async (original) => ({ ...(await original()), isMacDesktop: true }));
 
 // Null runs the real compression; a test sets it to hold an image in preparation.
+const speech = vi.hoisted(() => ({ transcribe: vi.fn<() => Promise<string>>() }));
+vi.mock(import("~/speech/forkTranscribe"), () => ({
+  localSpeech: () => ({ prewarm: () => {}, transcribe: speech.transcribe }),
+}));
 const compression = vi.hoisted(() => ({ gate: null as Promise<void> | null }));
 vi.mock(import("~/lib/imageCompression"), async (original) => {
   const actual = await original();
@@ -613,7 +616,7 @@ it("keeps the reading position when sending from history", async () => {
   expect(document.querySelector("[data-scroll-to-end]")).not.toBeNull();
 });
 
-it("cites with the keyboard and sends one voice clip with the comment before opening Done", async () => {
+it("cites with the keyboard, opens Done at once and sends the spoken text with the comment", async () => {
   await page.viewport(1400, 900);
   const model = { instanceId: ProviderInstanceId.make("freehand"), model: "gpt-6.3-astra" };
   const last = threadWithHistory("read-z", 2, model);
@@ -681,34 +684,25 @@ it("cites with the keyboard and sends one voice clip with the comment before ope
   expect(hold.defaultPrevented).toBe(true);
   await vi.waitFor(() => expect(_mic).toHaveBeenCalledTimes(1));
   await expect.element(page.getByText(/0:0[1-9] \/ 5:00/)).toBeVisible();
+  const spoken = Promise.withResolvers<string>();
+  speech.transcribe.mockReturnValueOnce(spoken.promise);
   await userEvent.keyboard("{Enter}");
   window.dispatchEvent(new KeyboardEvent("keyup", { key: "F18" }));
-  await vi.waitFor(
-    () => {
-      const sent = dispatchedCommands().filter((command) => command.type === "message.dispatch");
-      expect(sent).toHaveLength(1);
-      expect(collectAssistantCitations(sent[0]!.text)[0]?.citation.comment).toBe("keep this point");
-      const message = sent[0]!;
-      expect(message.attachments).toMatchObject([
-        {
-          type: "file",
-          id: "upload-1",
-          mimeType: "audio/wav",
-          name: expect.stringMatching(/\.wav$/),
-        },
-      ]);
-      const references = collectComposerContextReferences(message.text);
-      expect(references).toMatchObject([{ kind: "file", label: "Voice" }]);
-      expect(message.context?.records).toMatchObject([
-        { kind: "file", contextId: references[0]!.contextId, attachmentId: "upload-1" },
-      ]);
-      expect(collectAssistantCitations(sent[0]!.text)[0]?.citation.text.trim()).toBe(
-        `1 for ${last.id}.`,
-      );
-    },
-    { timeout: 4000 },
-  );
   await vi.waitFor(() => expect(router.state.location.pathname).toContain(newest.id));
+  const messages = () =>
+    dispatchedCommands().filter((command) => command.type === "message.dispatch");
+  expect(messages()).toHaveLength(0);
+  spoken.resolve("and then ship it");
+  await vi.waitFor(() => expect(messages()).toHaveLength(1), { timeout: 4000 });
+  const message = messages()[0]!;
+  expect(message.threadId).toBe(last.id);
+  expect(message.text).toMatch(/and then ship it$/);
+  expect(message.attachments).toEqual([]);
+  const { citation } = collectAssistantCitations(message.text)[0]!;
+  expect(citation.comment).toBe("keep this point");
+  expect(citation.text.trim()).toBe(`1 for ${last.id}.`);
+  expect(router.state.location.pathname).toContain(newest.id);
+  await expect.element(editor).toHaveTextContent("");
 });
 
 it("keeps Command Enter in the current thread when nothing else is Done", async () => {

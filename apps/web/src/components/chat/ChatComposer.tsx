@@ -207,6 +207,9 @@ import { isInSideChatPane } from "../../lib/sideChatPane";
 import { isSideChatShortcutTarget } from "./useChatShortcuts";
 import { isMacDesktop } from "~/env";
 import { ForkVoiceNote } from "./ForkVoiceNote";
+import { localSpeech } from "../../speech/forkTranscribe";
+import { advanceToNextThread } from "../../advanceToNextThread";
+import { resolveTranscriptCommit } from "@t3tools/client-runtime/voice-input";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
 import {
@@ -2402,6 +2405,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   });
   const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
+  const localSpeechConnection = Option.getOrNull(usePreparedConnection(usePrimaryEnvironmentId()));
   // Another question in the same card may still be recording or transcribing while on the last question.
   const otherQuestionVoiceActive =
     speechInput.busyElsewhere &&
@@ -2880,6 +2884,83 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       options?: { readonly afterDictation?: boolean },
     ) => void
   >(() => {});
+  // Fork: also used by ForkVoiceNote, whose text can arrive after another thread opened.
+  // The send returns false when nothing told the user that the text stayed in the draft.
+  const captureDictatedSend = (
+    dispatchMode?: ComposerDispatchMode,
+    submissionIntent?: ComposerSubmissionIntent,
+  ) => {
+    const queuedOwnerKey = attachmentTargetKey;
+    const cancelGeneration = composerAttachmentCancelGeneration(queuedOwnerKey);
+    const capturedDraftTarget = composerDraftTarget;
+    const resolvedDispatchMode =
+      dispatchMode ??
+      resolveComposerDispatchMode({
+        running: phase === "running" || phase === "connecting",
+        alternateModifier: false,
+        activeTurnDefault: followUpBehavior,
+        canSteer,
+      });
+    const capturedDetachedSend =
+      questionAttachmentTarget === null ? (captureDetachedSend?.() ?? null) : null;
+    const capturedSendContext =
+      capturedDetachedSend !== null ? (composerRef.current?.getSendContext() ?? null) : null;
+    const capturedSubmissionTarget = submissionTarget;
+    return (transcribedText: string) => {
+      if (composerAttachmentCancelGeneration(queuedOwnerKey) !== cancelGeneration) return true;
+      const stillLive =
+        composerMountedRef.current && attachmentTargetKeyRef.current === queuedOwnerKey;
+      if (stillLive) {
+        submitComposerRef.current(dispatchMode, submissionIntent, { afterDictation: true });
+        return true;
+      }
+      if (!capturedDetachedSend || !capturedSendContext) return false;
+      if (hasPendingKeys(queuedOwnerKey)) {
+        toastManager.add({
+          type: "info",
+          title: gt`Dictation wasn’t sent. Secure or remove the keys in the original draft, then send again.`,
+        });
+        return true;
+      }
+      if (
+        pendingDraftWork.has(queuedOwnerKey) ||
+        countPreparingComposerImages(queuedOwnerKey) > 0
+      ) {
+        return false;
+      }
+      const liveTarget = resolveLiveComposerDraftTarget(capturedDraftTarget);
+      const latestDraft =
+        liveTarget !== null ? useComposerDraftStore.getState().getComposerDraft(liveTarget) : null;
+      submitComposerDraft({
+        resolve: m,
+        prompt: transcribedText,
+        submissionTarget: capturedSubmissionTarget,
+        event: undefined,
+        onSend: (sendEvent) => {
+          capturedDetachedSend(sendEvent, resolvedDispatchMode, submissionIntent, undefined, {
+            prompt: transcribedText,
+            sendContext: {
+              ...capturedSendContext,
+              ...(latestDraft
+                ? {
+                    images: latestDraft.images,
+                    files: latestDraft.files,
+                    terminalContexts: latestDraft.terminalContexts,
+                    previewAnnotations: latestDraft.previewAnnotations,
+                    reviewComments: latestDraft.reviewComments,
+                    threadContexts: latestDraft.threadContexts,
+                    environmentContexts: latestDraft.environmentContexts,
+                  }
+                : {}),
+              prompt: transcribedText,
+            },
+          });
+          return true;
+        },
+      });
+      return true;
+    };
+  };
   const submitComposer = (
     event?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
@@ -2892,77 +2973,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   ) => {
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
-      const queuedOwnerKey = attachmentTargetKey;
-      const cancelGeneration = composerAttachmentCancelGeneration(queuedOwnerKey);
-      const capturedDraftTarget = composerDraftTarget;
-      const resolvedDispatchMode =
-        dispatchMode ??
-        resolveComposerDispatchMode({
-          running: phase === "running" || phase === "connecting",
-          alternateModifier: false,
-          activeTurnDefault: followUpBehavior,
-          canSteer,
-        });
-      const capturedDetachedSend =
-        questionAttachmentTarget === null ? (captureDetachedSend?.() ?? null) : null;
-      const capturedSendContext =
-        capturedDetachedSend !== null ? (composerRef.current?.getSendContext() ?? null) : null;
-      const capturedSubmissionTarget = submissionTarget;
-      submitAfterDictation((transcribedText) => {
-        if (composerAttachmentCancelGeneration(queuedOwnerKey) !== cancelGeneration) return;
-        const stillLive =
-          composerMountedRef.current && attachmentTargetKeyRef.current === queuedOwnerKey;
-        if (stillLive) {
-          submitComposerRef.current(dispatchMode, submissionIntent, { afterDictation: true });
-          return;
-        }
-        if (!capturedDetachedSend || !capturedSendContext) return;
-        if (hasPendingKeys(queuedOwnerKey)) {
-          toastManager.add({
-            type: "info",
-            title: gt`Dictation wasn’t sent. Secure or remove the keys in the original draft, then send again.`,
-          });
-          return;
-        }
-        if (
-          pendingDraftWork.has(queuedOwnerKey) ||
-          countPreparingComposerImages(queuedOwnerKey) > 0
-        ) {
-          return;
-        }
-        const liveTarget = resolveLiveComposerDraftTarget(capturedDraftTarget);
-        const latestDraft =
-          liveTarget !== null
-            ? useComposerDraftStore.getState().getComposerDraft(liveTarget)
-            : null;
-        submitComposerDraft({
-          resolve: m,
-          prompt: transcribedText,
-          submissionTarget: capturedSubmissionTarget,
-          event: undefined,
-          onSend: (sendEvent) => {
-            capturedDetachedSend(sendEvent, resolvedDispatchMode, submissionIntent, undefined, {
-              prompt: transcribedText,
-              sendContext: {
-                ...capturedSendContext,
-                ...(latestDraft
-                  ? {
-                      images: latestDraft.images,
-                      files: latestDraft.files,
-                      terminalContexts: latestDraft.terminalContexts,
-                      previewAnnotations: latestDraft.previewAnnotations,
-                      reviewComments: latestDraft.reviewComments,
-                      threadContexts: latestDraft.threadContexts,
-                      environmentContexts: latestDraft.environmentContexts,
-                    }
-                  : {}),
-                prompt: transcribedText,
-              },
-            });
-            return true;
-          },
-        });
-      });
+      const send = captureDictatedSend(dispatchMode, submissionIntent);
+      submitAfterDictation((text) => void send(text));
       return false;
     }
     if (
@@ -5356,19 +5368,39 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   canInsertComposerText &&
                   !voiceInputActive &&
                   !composerSendHeld &&
-                  pendingUserInputs.length === 0 &&
-                  fileStagingLimit !== null &&
-                  selectedModelSelection.instanceId === "freehand" &&
-                  selectedModelSelection.model === "gpt-6.3-astra"
+                  pendingUserInputs.length === 0
                 }
-                onSendNext={(file, target) => {
-                  if (
+                speech={localSpeechConnection && localSpeech(localSpeechConnection)}
+                captureSend={() => (isEditingQueuedMessage ? null : captureDictatedSend())}
+                onAdvance={() => {
+                  if (routeKind === "server") advanceToNextThread(routeThreadRef);
+                }}
+                onOpen={openDraftRoute}
+                onInsert={(text, target) => {
+                  const live =
                     composerMountedRef.current &&
-                    attachmentTargetKey === composerTargetKey(target) &&
-                    !isEditingQueuedMessage &&
-                    getComposerDraft(target)?.files.some((entry) => entry.file === file)
-                  )
-                    submitComposer(undefined, undefined, "next");
+                    attachmentTargetKeyRef.current === composerTargetKey(target);
+                  const stored = live ? null : resolveLiveComposerDraftTarget(target);
+                  if (!live && stored === null) return null;
+                  const prompt = live
+                    ? promptRef.current
+                    : (readComposerDraftPrompt(stored!) ?? "");
+                  const draft = {
+                    ownerKey: "",
+                    text: prompt,
+                    selection: live
+                      ? readLiveComposerSelection()
+                      : { start: prompt.length, end: prompt.length },
+                  };
+                  const result = resolveTranscriptCommit(draft, draft, text, "auto");
+                  if (result.kind !== "commit") return prompt;
+                  if (live)
+                    applyPromptReplacement(0, prompt.length, result.text, {
+                      selectionAfterReplace: result.selection,
+                      focusEditorAfterReplace: false,
+                    });
+                  else setComposerDraftPrompt(stored!, result.text);
+                  return result.text;
                 }}
                 onAttach={async (file, target) => {
                   // The original editor may have been replaced by a question or another chat.

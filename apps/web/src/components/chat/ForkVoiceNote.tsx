@@ -2,7 +2,7 @@ import { encodeSpeechWav } from "@t3tools/shared/speech";
 import { type MarkedText, resolveMarkedText } from "@t3tools/client-runtime/errors";
 import { msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, LockKeyholeIcon, XIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import {
   composerTargetKey,
   type ComposerThreadTarget,
@@ -12,20 +12,23 @@ import { holdDesktopActivity } from "../../lib/holdDesktopActivity";
 import { setVoiceSnapShotReader } from "../../lib/desktopSnapShot";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useThreadPopoutStore } from "../../threadPopoutStore";
-import { useOwnerWindow } from "../../lib/ownerWindow";
+import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 import { chooseRecordingMicrophone } from "../../speech/browserMicrophones";
 import { createBrowserPcmCapture } from "../../speech/browserPcmCapture";
+import type { LocalSpeech } from "../../speech/forkTranscribe";
+import { forkVoiceOwners } from "../../speech/forkVoiceKey";
 import { recordingFile } from "../files/voiceWaveform";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { resolveSpeechPresentation } from "./ComposerSpeechButton";
-import { pendingDraftWork } from "./pendingDraftWork";
 import { VoiceInputPill, VoiceWaveform } from "./VoiceInputPill";
 
 const limit = 300;
 // Pop-outs share the main renderer. Only the recording owner may consume a global stop.
 let recording: Note | null = null;
+// The next thread is already open while the Enter that sent the note is still held.
+let enterHeld = false;
 
 // A window showing a pop-out placeholder has no composer to handle the stop tap.
 function stopLockedNote(event: KeyboardEvent) {
@@ -51,29 +54,6 @@ function listenForStop(signal: AbortSignal) {
   signal.addEventListener("abort", unsubscribe, { once: true });
 }
 
-function voiceFile(samples: Float32Array, clip: string, offsets: number[]) {
-  const wav = encodeSpeechWav(samples);
-  if (!offsets.length) return recordingFile(wav);
-
-  // Keep the screenshot positions in the WAV without copying the PCM into a larger buffer.
-  const cues = new Uint8Array(12 + offsets.length * 24);
-  new DataView(wav.buffer).setUint32(4, wav.byteLength + cues.byteLength - 8, true);
-  const view = new DataView(cues.buffer);
-  view.setUint32(0, 0x63756520, false); // "cue "
-  view.setUint32(4, cues.byteLength - 8, true);
-  view.setUint32(8, offsets.length, true);
-  offsets.forEach((seconds, index) => {
-    const at = 12 + index * 24;
-    const sample = Math.min(samples.length - 1, Math.round(seconds * 16_000));
-    view.setUint32(at, index + 1, true);
-    view.setUint32(at + 4, sample, true);
-    view.setUint32(at + 8, 0x64617461, false); // "data"
-    view.setUint32(at + 20, sample, true);
-  });
-  const duration = Math.ceil(samples.length / 16_000);
-  return recordingFile(wav, { name: `Voice-${duration}s-${offsets.length}c-${clip}.wav`, cues });
-}
-
 // A draft without an upload id would reload as an unrecoverable “attach again” chip.
 // Track the File across draft moves even if the recording composer unmounts.
 function protectPendingVoiceNote(file: File) {
@@ -92,22 +72,70 @@ function protectPendingVoiceNote(file: File) {
   });
 }
 
+/** Returns false when the text stayed in the draft. */
+type Send = (prompt: string) => boolean;
+
 type Note = {
   locked: boolean;
   startedAt: number | null;
-  saving?: boolean;
   finish: () => void;
-  sendNext: () => void;
   cancel: () => void;
 };
+
+// Transcription outlives the composer: Command Enter opens the next thread while it runs.
+type Transcribing = { draftKey: string; send: Send | null; cancel: () => void };
+let transcribing: readonly Transcribing[] = [];
+const transcribingListeners = new Set<() => void>();
+
+function setTranscribing(next: readonly Transcribing[]) {
+  transcribing = next;
+  for (const listener of transcribingListeners) listener();
+}
+
+function subscribeTranscribing(listener: () => void) {
+  transcribingListeners.add(listener);
+  return () => transcribingListeners.delete(listener);
+}
+
+const COMPOSER = '[data-testid="composer-editor"]';
+const FIELD =
+  'textarea:not([readonly]), [contenteditable="true"], input:not([readonly], [type="checkbox"], [type="radio"], [type="range"], [type="button"])';
+
+/** A focused text field other than a chat composer, such as search or the terminal. */
+function focusedField(view: Window) {
+  const field = view.document.activeElement;
+  if (!field?.matches(FIELD) || field.closest(`${COMPOSER}, [data-citation-comment-editor]`))
+    return null;
+  return field as HTMLElement;
+}
+
+function insertIntoField(field: HTMLElement, text: string) {
+  const { ownerDocument } = field;
+  if (!field.isConnected) return false;
+  const focused = ownerDocument.activeElement as HTMLElement | null;
+  field.focus({ preventScroll: true });
+  const inserted = ownerDocument.execCommand("insertText", false, text);
+  if (focused && focused !== field) focused.focus({ preventScroll: true });
+  return inserted;
+}
 
 const formatElapsed = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-function RecordingPill({ note, level }: { note: Note; level: number }) {
+function VoicePill({
+  note,
+  level = 0,
+  onCancel,
+}: {
+  /** Null while transcribing. */
+  note: Note | null;
+  level?: number;
+  onCancel: () => void;
+}) {
   const gt = useGT();
   const resolve = useMessages();
-  const { startedAt, saving } = note;
+  const saving = note === null;
+  const startedAt = note?.startedAt ?? null;
   const [elapsed, setElapsed] = useState(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the timer displaying the recording duration
   useEffect(() => {
@@ -118,10 +146,10 @@ function RecordingPill({ note, level }: { note: Note; level: number }) {
     );
     return () => window.clearInterval(timer);
   }, [startedAt, saving]);
-  const starting = startedAt === null;
+  const starting = !saving && startedAt === null;
   const { status } = resolveSpeechPresentation(
     {
-      phase: saving ? "post-processing" : starting ? "preparing" : "recording",
+      phase: saving ? "transcribing" : starting ? "preparing" : "recording",
       error: null,
       errorAction: null,
     },
@@ -138,7 +166,7 @@ function RecordingPill({ note, level }: { note: Note; level: number }) {
         aria-label={gt`Discard recording`}
         title={`${gt`Discard recording`} (Esc)`}
         onPointerDown={(event) => event.preventDefault()}
-        onClick={note.cancel}
+        onClick={onCancel}
       >
         <XIcon />
       </Button>
@@ -148,17 +176,17 @@ function RecordingPill({ note, level }: { note: Note; level: number }) {
         aria-live={starting || saving ? "polite" : "off"}
         aria-label={status ?? undefined}
       >
-        {note.locked && (
+        {note?.locked && (
           <LockKeyholeIcon aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
         )}
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {formatElapsed(elapsed)} / {formatElapsed(limit)}
+          {saving ? status : `${formatElapsed(elapsed)} / ${formatElapsed(limit)}`}
         </span>
         <div className="me-1.5 flex w-16 min-w-0 shrink grow">
           {saving ? <Spinner aria-hidden /> : <VoiceWaveform level={starting ? 0 : level} />}
         </div>
       </div>
-      {!saving && (
+      {note && (
         <Button
           type="button"
           size="icon-sm-pill"
@@ -178,36 +206,58 @@ function RecordingPill({ note, level }: { note: Note; level: number }) {
 
 export function ForkVoiceNote({
   draftTarget,
+  speech,
+  captureSend,
+  onAdvance,
+  onInsert,
+  onOpen,
   onAttach,
-  onSendNext,
   ownsShortcut,
   enabled,
 }: {
   draftTarget: ComposerThreadTarget;
+  /** Transcribes on this Mac. */
+  speech: LocalSpeech | null;
   enabled: boolean;
   ownsShortcut: () => boolean;
-  onSendNext: (file: File, target: ComposerThreadTarget) => void;
+  /** Binds a send to the thread on screen now, for use after another one replaced it. */
+  captureSend: () => Send | null;
+  onAdvance: () => void;
+  /** Adds the transcript to the draft and returns its full text, or null once the draft is gone. */
+  onInsert: (text: string, target: ComposerThreadTarget) => string | null;
+  onOpen: () => void;
+  /** Keeps the audio when it could not be transcribed. */
   onAttach: (file: File, target: ComposerThreadTarget) => Promise<void>;
 }) {
   const view = useOwnerWindow();
   const draftKey = composerTargetKey(draftTarget);
-  const readTarget = useStableCallback(() => draftTarget);
+  // Read when a recording ends; by the time its text arrives these props belong to another draft.
+  const readOrigin = useStableCallback(() => ({ target: draftTarget, speech, onOpen }));
   const canStart = useStableCallback(() => {
+    if (focusedField(view)) return true;
     if (!enabled || !ownsShortcut()) return false;
     const modal = view.document.querySelector('[aria-modal="true"]');
     const comment = view.document.activeElement?.closest("[data-citation-comment-editor]");
     return !modal || (comment != null && modal.contains(comment));
   });
-  const sendNext = useStableCallback(onSendNext);
+  const capture = useStableCallback(captureSend);
+  const advance = useStableCallback(onAdvance);
+  const insert = useStableCallback(onInsert);
   const attach = useStableCallback(onAttach);
+  const owns = useStableCallback(ownsShortcut);
   const resolve = useMessages();
   const translate = useStableCallback((text: MarkedText) => resolveMarkedText(text, resolve));
   const [note, setNote] = useState<Note | null>(null);
   const [level, setLevel] = useState(0);
+  const pending = useSyncExternalStore(subscribeTranscribing, () =>
+    transcribing.findLast((entry) => entry.draftKey === draftKey),
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the window shortcut and microphone for exactly one draft
   useLayoutEffect(() => {
-    let current: Note | null = null;
+    let current:
+      | (Note & { finishAndSend: (send: Send | null) => boolean; field: HTMLElement | null })
+      | null = null;
     let hold: "foreground" | "background" | undefined;
     let lastTap = -Infinity;
     let interruptTimer: number | undefined;
@@ -218,17 +268,9 @@ export function ForkVoiceNote({
     };
     // The modifier event can arrive just before the desktop capture request.
     const interruptHold = () => {
-      if (
-        !current ||
-        current.locked ||
-        current.saving ||
-        selecting.size ||
-        interruptTimer !== undefined
-      )
-        return;
+      if (!current || current.locked || selecting.size || interruptTimer !== undefined) return;
       interruptTimer = window.setTimeout(() => current?.cancel(), 350);
     };
-    let mounted = true;
     const start = (locked: boolean) => {
       // Save through the citation editor before attachment insertion moves focus into the prompt.
       const comment = view.document.activeElement?.closest("[data-citation-comment-editor]");
@@ -237,29 +279,31 @@ export function ForkVoiceNote({
         if (!save || save.disabled || comment.querySelector("textarea[readonly]")) return;
         save.click();
       }
-      let submit = false;
-      const target = readTarget();
-      const clip = new Date().toISOString().slice(11, 23).replaceAll(":", "-");
+      const field = comment ? null : focusedField(view);
+      const { target, speech, onOpen: open } = readOrigin();
+      speech?.prewarm();
       const abort = new AbortController();
       const { signal } = abort;
       let limitTimer: number | undefined;
-      const captures = new Map<string, { offset: number; ready: Promise<void> }>();
+      const captures: Promise<void>[] = [];
       const cancel = () => {
         if (signal.aborted) return;
         abort.abort();
         window.clearTimeout(limitTimer);
-        capture.cancelRecording();
-        if (recorder.uri) capture.deleteRecording(recorder.uri);
-        clearInterrupt();
-        selecting.clear();
+        microphone.cancelRecording();
+        if (recorder.uri) microphone.deleteRecording(recorder.uri);
         if (recording?.cancel === cancel) {
           setVoiceSnapShotReader(undefined);
           recording = null;
         }
-        current = null;
-        hold = undefined;
-        lastTap = -Infinity;
-        pendingDraftWork.end(draftKey);
+        // While this one is transcribed, the next recording may already be running.
+        if (current?.cancel === cancel) {
+          clearInterrupt();
+          selecting.clear();
+          current = null;
+          hold = undefined;
+          lastTap = -Infinity;
+        }
         setNote((note) => (note?.cancel === cancel ? null : note));
       };
       const fail = (text: MarkedText) => {
@@ -267,74 +311,91 @@ export function ForkVoiceNote({
         cancel();
         toastManager.add({ type: "error", title: translate(text) });
       };
-      const save = async () => {
-        await recorder.stop();
-        if (signal.aborted) return;
-        const uri = recorder.uri;
-        const samples = uri
-          ? new Float32Array(await (await fetch(uri, { signal })).arrayBuffer())
-          : null;
-        if (signal.aborted) return;
-        if (
-          !samples ||
-          samples.length < 1600 ||
-          !samples.some((sample) => Math.abs(sample) > 0.0001)
-        ) {
-          fail([msg("No audio was recorded. Try again.")]);
+      const reportUnsent = (text: MarkedText) =>
+        toastManager.add({
+          type: "error",
+          title: translate(text),
+          timeout: 0,
+          actionProps: { children: translate([msg("Open draft")]), onClick: open },
+        });
+      const deliver = async (job: Transcribing, samples: Float32Array, stop: AbortSignal) => {
+        const text = speech ? await speech.transcribe(samples, stop).catch(() => null) : null;
+        if (text === null) {
+          if (stop.aborted) return;
+          const file = recordingFile(encodeSpeechWav(samples));
+          await attach(file, target);
+          protectPendingVoiceNote(file);
+          reportUnsent([
+            msg("Voice transcription failed. Check the destination in Settings → Voice."),
+          ]);
           return;
         }
-        // The coordinator settles on delivery, cancellation, bridge teardown or its watchdog.
-        await Promise.all(Array.from(captures.values(), (shot) => shot.ready));
-        if (signal.aborted) return;
-        const images = useComposerDraftStore.getState().getComposerDraft(target)?.images ?? [];
-        const names = new Map<string, string>();
-        const offsets: number[] = [];
-        for (const entry of captures) {
-          const [id, { offset }] = entry;
-          const image = images.find((entry) => entry.id === id);
-          if (!image) continue;
-          const ext = image.name.split(".").at(-1);
-          names.set(id, `Screenshot ${offset.toFixed(1)}s into Voice-${clip}.${ext}`);
-          offsets.push(offset);
+        // Screenshots taken while talking belong to the same message.
+        await Promise.all(captures);
+        if (stop.aborted) return;
+        if (!text) {
+          reportUnsent([msg("No speech recognized. Try again.")]);
+          return;
         }
-        const file = voiceFile(samples, clip, offsets);
-        await attach(file, target);
-        protectPendingVoiceNote(file);
-        if (signal.aborted) return;
-        // A cancelled or rejected note leaves ordinary screenshots, never dangling timestamps.
-        useComposerDraftStore.getState().renameImages(target, names);
-        cancel();
-        if (submit && mounted && canStart()) sendNext(file, target);
+        if (field && insertIntoField(field, text)) return;
+        const prompt = insert(text, target);
+        // Off the list first, so Enter in the sent draft is an ordinary Enter again.
+        setTranscribing(transcribing.filter((entry) => entry !== job));
+        if (prompt !== null && job.send?.(prompt) === false)
+          reportUnsent([msg("Message not sent")]);
       };
-      const finish = () => {
-        if (current?.saving || signal.aborted) return;
+      const finish = (send: Send | null = null) => {
+        if (signal.aborted) return false;
         if (interruptTimer !== undefined) {
           cancel();
-          return;
+          return false;
         }
         if (current?.startedAt == null) {
           fail([msg("No audio was recorded. Try again.")]);
-          return;
+          return false;
         }
         window.clearTimeout(limitTimer);
-        current = { ...current, saving: true };
-        recording = null;
-        setNote(current);
         setVoiceSnapShotReader(undefined);
-        void save().catch(() => fail([msg("Unable to add to chat")]));
+        recording = null;
+        current = null;
+        hold = undefined;
+        setNote(null);
+        const stop = new AbortController();
+        const job: Transcribing = { draftKey, send, cancel: () => stop.abort() };
+        setTranscribing([...transcribing, job]);
+        holdDesktopActivity(stop.signal);
+        void (async () => {
+          await recorder.stop();
+          const uri = recorder.uri;
+          const samples = uri ? new Float32Array(await (await fetch(uri)).arrayBuffer()) : null;
+          if (stop.signal.aborted) return;
+          if (
+            !samples ||
+            samples.length < 1600 ||
+            !samples.some((sample) => Math.abs(sample) > 0.0001)
+          ) {
+            fail([msg("No audio was recorded. Try again.")]);
+            return;
+          }
+          await deliver(job, samples, stop.signal);
+        })()
+          .catch(() => reportUnsent([msg("Unable to add to chat")]))
+          .finally(() => {
+            abort.abort();
+            stop.abort();
+            if (recorder.uri) microphone.deleteRecording(recorder.uri);
+            setTranscribing(transcribing.filter((entry) => entry !== job));
+          });
+        return true;
       };
-      const capture = createBrowserPcmCapture({
+      const microphone = createBrowserPcmCapture({
         getMicrophoneId: chooseRecordingMicrophone,
         onLevel: setLevel,
         onError: (failure) => fail(failure.i18nMessage ?? [failure.message]),
       });
-      const { recorder } = capture;
-      pendingDraftWork.begin(draftKey);
-      const finishAndSend = () => {
-        submit = true;
-        finish();
-      };
-      current = { locked, startedAt: null, cancel, finish, sendNext: finishAndSend };
+      const { recorder } = microphone;
+      const note = { locked, cancel, finish: () => void finish(), finishAndSend: finish, field };
+      current = { ...note, startedAt: null };
       recording = current;
       if (locked) listenForStop(signal);
       setNote(current);
@@ -347,7 +408,7 @@ export function ForkVoiceNote({
             clearInterrupt();
             selecting.add(id);
             const { promise, resolve } = Promise.withResolvers<void>();
-            captures.set(id, { offset: capture.recordedSamples() / 16_000, ready: promise });
+            captures.push(promise);
             return {
               target,
               settled: () => {
@@ -356,8 +417,8 @@ export function ForkVoiceNote({
               },
             };
           });
-          limitTimer = window.setTimeout(finish, limit * 1_000);
-          current = { locked, startedAt: Date.now(), cancel, finish, sendNext: finishAndSend };
+          limitTimer = window.setTimeout(note.finish, limit * 1_000);
+          current = { ...note, startedAt: Date.now() };
           setNote(current);
         })
         .catch(() =>
@@ -369,11 +430,22 @@ export function ForkVoiceNote({
         );
     };
     const down = (event: KeyboardEvent, background = false) => {
+      if (event.key === "Enter") {
+        if (event.repeat && enterHeld) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          return;
+        }
+        enterHeld = false;
+      }
       // Karabiner can emit F18 in place of Right Command, leaving Enter and Slash unmodified.
+      const chord = event.metaKey || hold === "foreground";
+      const target = isElementOfAnyWindow(event.target) ? event.target : null;
+      const queued = transcribing.findLast((entry) => entry.draftKey === draftKey);
       if (
-        current &&
-        (event.metaKey || hold === "foreground") &&
-        (event.code === "Slash" || event.key === "Enter") &&
+        (current || (queued && owns())) &&
+        (event.key === "Enter" || (current && chord && event.code === "Slash")) &&
+        (chord || !target || target === view.document.body || target.closest(COMPOSER)) &&
         !event.altKey &&
         !event.ctrlKey &&
         !event.shiftKey &&
@@ -381,9 +453,17 @@ export function ForkVoiceNote({
       ) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (!event.repeat && current.startedAt !== null) {
+        if (event.repeat) return;
+        enterHeld = event.key === "Enter";
+        if (current) {
+          if (current.startedAt === null) return;
           clearInterrupt();
-          current.sendNext();
+          // A search box or terminal only receives the text.
+          const intoField = current.field !== null;
+          if (current.finishAndSend(intoField ? null : capture()) && chord && !intoField) advance();
+        } else if (queued && !queued.send) {
+          queued.send = capture();
+          if (chord) advance();
         }
         return;
       }
@@ -420,8 +500,8 @@ export function ForkVoiceNote({
     };
     const up = (event: KeyboardEvent) => {
       if (event.key !== "F18" || !current || hold !== "foreground") return;
-      hold = undefined;
       current.finish();
+      hold = undefined;
       event.preventDefault();
       event.stopImmediatePropagation();
     };
@@ -435,7 +515,7 @@ export function ForkVoiceNote({
       if (action === "reset") lastTap = -Infinity;
       if (action === "interrupt" && hold === "background") interruptHold();
       if (action === "release" || action === "cancel") {
-        if (hold === "background" && current && !current.saving) {
+        if (hold === "background" && current) {
           hold = undefined;
           if (action === "cancel") current.cancel();
           else current.finish();
@@ -452,26 +532,27 @@ export function ForkVoiceNote({
         down(new KeyboardEvent("keydown", { key: action === "tap" ? "F17" : "F18" }), true);
       }
     };
+    const takes = (window: Window) => window === view && (current !== null || canStart());
+    forkVoiceOwners.add(takes);
     window.addEventListener("fork:voice", background);
     view.addEventListener("keydown", down, true);
     view.addEventListener("keyup", up, true);
     view.addEventListener("blur", blur);
     return () => {
-      mounted = false;
+      forkVoiceOwners.delete(takes);
       window.removeEventListener("fork:voice", background);
       view.removeEventListener("keydown", down, true);
       view.removeEventListener("keyup", up, true);
       view.removeEventListener("blur", blur);
-      // A completed recording belongs to this draft even after navigation.
-      if (current?.saving) setNote(null);
-      else current?.cancel();
+      current?.cancel();
     };
-  }, [draftKey, readTarget, attach, sendNext, canStart, translate, view]);
+  }, [draftKey, readOrigin, attach, capture, advance, insert, owns, canStart, translate, view]);
 
-  if (!note) return null;
+  const cancel = note?.cancel ?? pending?.cancel;
+  if (!cancel) return null;
   return (
     <div className="flex justify-center py-1">
-      <RecordingPill key={note.startedAt} note={note} level={level} />
+      <VoicePill key={note ? note.startedAt : "text"} note={note} level={level} onCancel={cancel} />
     </div>
   );
 }

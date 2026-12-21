@@ -5,6 +5,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../test/render";
 import { ComposerStashMenu } from "../components/chat/ComposerStashMenu";
 import { OwnerWindowContext } from "../lib/ownerWindow";
+import { forkVoiceOwners } from "./forkVoiceKey";
 import { useDictationSubmissionShortcut } from "./useDictationSubmissionShortcut";
 import { useDictationShortcut } from "./useDictationShortcut";
 
@@ -291,4 +292,20 @@ it("routes pop-out Escape to dictation and leaves Enter to the focused editor", 
   const cancel = new Key("keydown", { key: "Escape", bubbles: true, cancelable: true });
   expect(field.dispatchEvent(cancel)).toBe(false);
   expect(speech.cancel).toHaveBeenCalledOnce();
+});
+
+it("holds to dictate with the fork's right Command unless its voice note takes the key", async () => {
+  const speech = actions(true, "auto");
+  await using _screen = await render(<Probe speech={speech} />);
+  const right = (type: string) =>
+    window.dispatchEvent(new KeyboardEvent(type, { key: "F18", code: "F18", cancelable: true }));
+  const takes = () => true;
+  forkVoiceOwners.add(takes);
+  expect(right("keydown")).toBe(true);
+  forkVoiceOwners.delete(takes);
+  expect(speech.start).not.toHaveBeenCalled();
+  expect(right("keydown")).toBe(false);
+  expect(speech.start).toHaveBeenCalledOnce();
+  right("keyup");
+  await vi.waitFor(() => expect(speech.stop).toHaveBeenCalledOnce());
 });

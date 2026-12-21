@@ -12,6 +12,7 @@ export {
   type VoiceRecorder,
   type VoiceRecordingHandler,
   type VoiceRecorderStatus,
+  resolveTranscriptCommit,
 } from "./controller.ts";
 export {
   cancelEnvironmentSpeechModelDownload,

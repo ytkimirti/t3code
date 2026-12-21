@@ -11,7 +11,8 @@ export function makeSpeechTextCorrector(
   words: readonly string[],
   dictionary: SpeechCustomWords = [],
 ) {
-  const MATCH_THRESHOLD = 0.18;
+  // Fork: upstream uses 0.18, which turns "upstream" into Upstash and "cached" into Cascode.
+  const MATCH_THRESHOLD = 0.1;
 
   const ASCII_SIMPLE = /^[a-z0-9]+$/i;
   const NON_ALNUM = /[^\p{L}\p{N}]+/gu;
@@ -171,7 +172,7 @@ export function makeSpeechTextCorrector(
       const lenDiff = candLen > custLen ? candLen - custLen : custLen - candLen;
       if (lenDiff > (longest * 0.25 > 2 ? longest * 0.25 : 2)) continue;
       const distance = editDistance(candidate, custom.key) / longest;
-      // Even with a 0.3x phonetic discount, distances >= 0.6 can never beat MATCH_THRESHOLD (0.18).
+      // Even with a 0.3x phonetic discount, distances >= 0.6 can never beat MATCH_THRESHOLD (0.1).
       if (distance >= 0.6) continue;
       let score = distance;
       if (custom.isAlpha && (keepSuffix ? stemIsAlpha : keyIsAlpha)) {
