@@ -334,7 +334,8 @@ export function ForkVoiceNote({
         await Promise.all(captures);
         if (stop.aborted) return;
         if (!text) {
-          reportUnsent([msg("No speech recognized. Try again.")]);
+          // Holding Right Command without talking is not an error, unless a message was meant to go.
+          if (job.send) reportUnsent([msg("No speech recognized. Try again.")]);
           return;
         }
         if (field && insertIntoField(field, text)) return;

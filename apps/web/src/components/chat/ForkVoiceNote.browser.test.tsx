@@ -5,6 +5,7 @@ import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { DraftId } from "../../composerDraftStore";
 import { readVoiceSnapShot } from "../../lib/desktopSnapShot";
 import { forkVoiceNoteTakes } from "../../speech/forkVoiceKey";
+import { toastManager } from "../ui/toast";
 import { ForkVoiceNote } from "./ForkVoiceNote";
 
 const speech = { prewarm: vi.fn(), transcribe: vi.fn<() => Promise<string>>() };
@@ -184,6 +185,23 @@ it("keeps the audio and sends nothing when transcription fails or hears nothing"
   await vi.waitFor(() => expect(speech.transcribe).toHaveBeenCalledTimes(2));
   await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
   expect(attach).toHaveBeenCalledOnce();
+  expect(insert).not.toHaveBeenCalled();
+  expect(sent).not.toHaveBeenCalled();
+});
+
+it("stays quiet about a silent recording unless it was meant to be sent", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { insert, sent, screen, start } = await setup(stack, "a");
+  const toast = stack.use(vi.spyOn(toastManager, "add").mockReturnValue("toast"));
+  speech.transcribe.mockResolvedValue("");
+  await start("F18");
+  release();
+  await vi.waitFor(() => expect(speech.transcribe).toHaveBeenCalledTimes(1));
+  await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+  expect(toast).not.toHaveBeenCalled();
+  await start("F18");
+  key("Enter", { metaKey: true });
+  await vi.waitFor(() => expect(toast).toHaveBeenCalledOnce());
   expect(insert).not.toHaveBeenCalled();
   expect(sent).not.toHaveBeenCalled();
 });
