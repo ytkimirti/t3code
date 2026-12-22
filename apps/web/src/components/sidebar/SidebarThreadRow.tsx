@@ -41,11 +41,13 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 
+import { type ForkVoiceStatus, useForkVoiceStatus } from "../../speech/forkVoiceStatus";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
+  AudioLinesIcon,
   BotIcon,
   CheckIcon,
   CircleAlertIcon,
@@ -55,6 +57,7 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
+  MicIcon,
   PinIcon,
   PinOffIcon,
   SquarePenIcon,
@@ -719,6 +722,8 @@ const TOP_STATUS_ICONS = {
   failed: CircleAlertFilledIcon,
   done: CircleCheckFilledIcon,
   woke: AlarmClockFilledIcon,
+  dictating: MicIcon,
+  transcribing: AudioLinesIcon,
 } as const;
 
 export function TopStatusIcon(props: {
@@ -814,6 +819,21 @@ export function resolveThreadStatusPresentation(
                       : null;
 }
 
+/** Fork: covers the thread's own status while a voice note is recorded or turned into text. */
+function resolveVoiceStatusPresentation(gt: ReturnType<typeof useGT>, voice: ForkVoiceStatus) {
+  return voice === "dictating"
+    ? {
+        label: gt({ context: "thread status: recording a voice message" })`Dictating`,
+        icon: "dictating" as const,
+        className: "text-error-foreground",
+      }
+    : {
+        label: gt({ context: "thread status: turning a voice message into text" })`Transcribing`,
+        icon: "transcribing" as const,
+        className: "text-info-foreground",
+      };
+}
+
 /** Resolves a thread row's status and top-right badge; null `topStatus` leaves the slot to time. */
 export function resolveSidebarThreadStatus(
   thread: SidebarThreadSummary,
@@ -851,8 +871,11 @@ export function resolveSidebarThreadStatus(
 }
 
 export function ThreadTopStatusLabel(props: {
-  topStatus: NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>;
-  status: ThreadListStatus;
+  topStatus:
+    | NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>
+    | ReturnType<typeof resolveVoiceStatusPresentation>;
+  /** Null when the label is not the thread's own status, so it has no running time. */
+  status: ThreadListStatus | null;
   thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
 }) {
   const { topStatus, status, thread } = props;
@@ -1127,12 +1150,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
-    thread,
-    lastVisitedAt,
-    props.wokeAt,
-    gt,
-  );
+  const voice = useForkVoiceStatus(threadKey);
+  const {
+    isUnread,
+    status,
+    isWoke,
+    topStatus: threadTopStatus,
+  } = resolveSidebarThreadStatus(thread, lastVisitedAt, props.wokeAt, gt);
+  const topStatus = voice ? resolveVoiceStatusPresentation(gt, voice) : threadTopStatus;
   const shouldRecede = shouldRecedeThreadListRow({
     status,
     isUnread,
@@ -1140,7 +1165,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isActive: props.isActive,
     isSelected,
   });
-  const isWokeStatus = topStatus?.icon === "woke";
+  const isWokeStatus = threadTopStatus?.icon === "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
@@ -1652,7 +1677,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
-    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+    <ThreadTopStatusLabel topStatus={topStatus} status={voice ? null : status} thread={thread} />
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
@@ -2061,7 +2086,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <AlarmClockIcon aria-hidden className="size-3" />
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
-                  ) : (inFolder || isWokeStatus) && topStatus ? (
+                  ) : (inFolder || isWokeStatus || voice) && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
                     <span

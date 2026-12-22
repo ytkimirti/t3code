@@ -129,6 +129,7 @@ import {
   useProjectFilter,
 } from "./sidebar/forkProjectFilter";
 import { resolveNextUnreadThreadKey, threadNeedsUser } from "./sidebar/forkNextUnread";
+import { forkVoiceStatus } from "../speech/forkVoiceStatus";
 import {
   isSubfolderOfRepositoryGroup,
   pickableProjectGroups,
@@ -2044,7 +2045,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         thread.archivedAt ||
         thread.settledOverride === "settled" ||
         effectiveSnoozed(thread, { now }) ||
-        isThreadWorking(thread)
+        isThreadWorking(thread) ||
+        // Its message is on the way, so it no longer waits for the user.
+        forkVoiceStatus(key) !== null
       )
         continue;
       const completed = Date.parse(thread.latestRun?.completedAt ?? "");

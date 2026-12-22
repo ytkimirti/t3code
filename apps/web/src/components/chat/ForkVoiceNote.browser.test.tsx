@@ -5,6 +5,7 @@ import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { DraftId } from "../../composerDraftStore";
 import { readVoiceSnapShot } from "../../lib/desktopSnapShot";
 import { forkVoiceNoteTakes } from "../../speech/forkVoiceKey";
+import { forkVoiceStatus } from "../../speech/forkVoiceStatus";
 import { toastManager } from "../ui/toast";
 import { ForkVoiceNote } from "./ForkVoiceNote";
 
@@ -132,6 +133,7 @@ it("opens the next thread at once and sends from the old one when its text is re
   await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
   // The next thread records while the first is still transcribed. Karabiner may omit Command.
   await start("F18");
+  expect([forkVoiceStatus("a"), forkVoiceStatus("b")]).toEqual(["transcribing", "dictating"]);
   expect(key("Enter")).toBe(true);
   await screen.rerender(view("c"));
   await vi.waitFor(() => expect(speech.transcribe).toHaveBeenCalledTimes(2));

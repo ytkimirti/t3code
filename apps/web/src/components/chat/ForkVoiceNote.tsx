@@ -17,6 +17,7 @@ import { chooseRecordingMicrophone } from "../../speech/browserMicrophones";
 import { createBrowserPcmCapture } from "../../speech/browserPcmCapture";
 import type { LocalSpeech } from "../../speech/forkTranscribe";
 import { forkVoiceOwners } from "../../speech/forkVoiceKey";
+import { type ForkVoiceStatus, setForkVoiceStatuses } from "../../speech/forkVoiceStatus";
 import { recordingFile } from "../files/voiceWaveform";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -26,7 +27,7 @@ import { VoiceInputPill, VoiceWaveform } from "./VoiceInputPill";
 
 const limit = 300;
 // Pop-outs share the main renderer. Only the recording owner may consume a global stop.
-let recording: Note | null = null;
+let recording: ActiveNote | null = null;
 // The next thread is already open while the Enter that sent the note is still held.
 let enterHeld = false;
 
@@ -82,13 +83,34 @@ type Note = {
   cancel: () => void;
 };
 
+/** `statusKey` is the thread the note goes to, or null when its text goes to another field. */
+type ActiveNote = Note & { statusKey: string | null };
+
 // Transcription outlives the composer: Command Enter opens the next thread while it runs.
-type Transcribing = { draftKey: string; send: Send | null; cancel: () => void };
+type Transcribing = {
+  draftKey: string;
+  statusKey: string | null;
+  send: Send | null;
+  cancel: () => void;
+};
 let transcribing: readonly Transcribing[] = [];
 const transcribingListeners = new Set<() => void>();
 
+function publishStatuses() {
+  const next = new Map<string, ForkVoiceStatus>();
+  for (const { statusKey } of transcribing) if (statusKey) next.set(statusKey, "transcribing");
+  if (recording?.statusKey) next.set(recording.statusKey, "dictating");
+  setForkVoiceStatuses(next);
+}
+
+function setRecording(next: ActiveNote | null) {
+  recording = next;
+  publishStatuses();
+}
+
 function setTranscribing(next: readonly Transcribing[]) {
   transcribing = next;
+  publishStatuses();
   for (const listener of transcribingListeners) listener();
 }
 
@@ -256,7 +278,7 @@ export function ForkVoiceNote({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the window shortcut and microphone for exactly one draft
   useLayoutEffect(() => {
     let current:
-      | (Note & { finishAndSend: (send: Send | null) => boolean; field: HTMLElement | null })
+      | (ActiveNote & { finishAndSend: (send: Send | null) => boolean; field: HTMLElement | null })
       | null = null;
     let hold: "foreground" | "background" | undefined;
     let lastTap = -Infinity;
@@ -280,6 +302,7 @@ export function ForkVoiceNote({
         save.click();
       }
       const field = comment ? null : focusedField(view);
+      const statusKey = field ? null : draftKey;
       const { target, speech, onOpen: open } = readOrigin();
       speech?.prewarm();
       const abort = new AbortController();
@@ -294,7 +317,7 @@ export function ForkVoiceNote({
         if (recorder.uri) microphone.deleteRecording(recorder.uri);
         if (recording?.cancel === cancel) {
           setVoiceSnapShotReader(undefined);
-          recording = null;
+          setRecording(null);
         }
         // While this one is transcribed, the next recording may already be running.
         if (current?.cancel === cancel) {
@@ -357,12 +380,12 @@ export function ForkVoiceNote({
         }
         window.clearTimeout(limitTimer);
         setVoiceSnapShotReader(undefined);
-        recording = null;
+        setRecording(null);
         current = null;
         hold = undefined;
         setNote(null);
         const stop = new AbortController();
-        const job: Transcribing = { draftKey, send, cancel: () => stop.abort() };
+        const job: Transcribing = { draftKey, statusKey, send, cancel: () => stop.abort() };
         setTranscribing([...transcribing, job]);
         holdDesktopActivity(stop.signal);
         void (async () => {
@@ -395,9 +418,16 @@ export function ForkVoiceNote({
         onError: (failure) => fail(failure.i18nMessage ?? [failure.message]),
       });
       const { recorder } = microphone;
-      const note = { locked, cancel, finish: () => void finish(), finishAndSend: finish, field };
+      const note = {
+        locked,
+        cancel,
+        finish: () => void finish(),
+        finishAndSend: finish,
+        field,
+        statusKey,
+      };
       current = { ...note, startedAt: null };
-      recording = current;
+      setRecording(current);
       if (locked) listenForStop(signal);
       setNote(current);
       void recorder
