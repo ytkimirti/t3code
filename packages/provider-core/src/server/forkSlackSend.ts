@@ -9,8 +9,8 @@ import * as NodePath from "node:path";
 import type {
   ForkSlackCard,
   OrchestrationV2UserInputQuestion,
-  ProviderUserInputAnswers,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 
 const MESSAGE_TOOL = "mcp__slack__conversations_add_message";
 const REACTION_TOOLS: Record<string, "reaction_add" | "reaction_remove"> = {

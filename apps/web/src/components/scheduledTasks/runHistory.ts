@@ -3,7 +3,7 @@ import {
   type ScheduledTask,
   type ScheduledTaskHistoryEntry,
   type ScheduledTaskListResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/scheduledTask";
 
 export type Run = Omit<ScheduledTaskHistoryEntry, "threadId" | "status"> & {
   threadId: ScheduledTask["threadId"];

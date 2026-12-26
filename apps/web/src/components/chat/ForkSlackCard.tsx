@@ -1,7 +1,7 @@
 // Fork: the Slack approval card. Draws the conversation a message or reaction lands in the
 // way Slack does, with the user's draft editable in place.
 /* oxlint-disable react/no-array-index-key -- rendered text segments have no identity beyond their position. */
-import type { ForkSlackCard as ForkSlackCardData } from "@t3tools/contracts";
+import type { ForkSlackCard as ForkSlackCardData } from "@t3tools/contracts/orchestrationV2";
 import { useGT } from "gt-react";
 import { MessagesSquareIcon, PencilIcon, SendHorizontalIcon, SquareIcon } from "lucide-react";
 import {

@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 type Advance = (source: ScopedThreadRef) => void;
 let registered: Advance | null = null;

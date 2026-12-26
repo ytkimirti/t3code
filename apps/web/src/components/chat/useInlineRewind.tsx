@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
 import { useGT } from "gt-react";
-import type { MessageId } from "@t3tools/contracts";
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { useOwnerWindow } from "../../lib/ownerWindow";

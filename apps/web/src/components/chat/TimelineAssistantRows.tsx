@@ -1,4 +1,4 @@
-import { useOwnerWindow } from "../../lib/ownerWindow";
+import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
   clearReadAloudHover,
@@ -7,10 +7,12 @@ import {
   readAloudHighlightRoot,
 } from "../../speech/readAloudHighlight";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
-import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, MessageId, type TurnItemId } from "@t3tools/contracts";
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
+import { MessageId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   agentDelegateWorktrees,
+  agentGitDirectories,
   agentWorkingDirectories,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
@@ -26,6 +28,7 @@ import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { ProposedPlanCard } from "./ProposedPlanCard";
+import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
@@ -50,10 +53,8 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   );
   const text = liveText ?? row.message.text;
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
-  const messageText =
-    !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
-      ? gt`(empty response)`
-      : text;
+  const emptyResponse = !row.message.streaming && text.trim().length === 0;
+  const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
 
   return (
     <>
@@ -79,6 +80,8 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           >
             <ChatMarkdown
               text={messageText}
+              // Adding offsets only at completion replaces static list HTML and clears selections.
+              speechOffsets={ctx.readAloudEnabled && !emptyResponse}
               renderInsights
               copyableQuotes
               previewMarkdownFences
@@ -86,22 +89,26 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               agentDirectories={() => {
                 const { threadRef, markdownCwd } = ctx;
                 const reply = row.projectedItem;
-                if (!threadRef || !reply || !markdownCwd) return [];
+                if (!threadRef || !reply || !markdownCwd) return { worked: [] };
                 const items = readThreadTurnItems(threadRef);
                 const visited = agentWorkingDirectories(items, reply, markdownCwd);
-                return [
-                  () => visited,
-                  async () =>
-                    agentDelegateWorktrees(
-                      items,
-                      reply,
-                      [markdownCwd, ...visited],
-                      await readEnvironmentThreadsWithFamily(
-                        threadRef.environmentId,
-                        reply.sourceThreadId,
+                return {
+                  git: () =>
+                    agentGitDirectories(items, reply, markdownCwd, [markdownCwd, ...visited]),
+                  worked: [
+                    () => visited,
+                    async () =>
+                      agentDelegateWorktrees(
+                        items,
+                        reply,
+                        [markdownCwd, ...visited],
+                        await readEnvironmentThreadsWithFamily(
+                          threadRef.environmentId,
+                          reply.sourceThreadId,
+                        ),
                       ),
-                    ),
-                ];
+                  ],
+                };
               }}
               threadRef={ctx.threadRef ?? undefined}
               isStreaming={Boolean(row.message.streaming)}
@@ -287,7 +294,7 @@ function AssistantMessageMeta({
         "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
         alwaysVisible
           ? "opacity-100"
-          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
+          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[aria-describedby]]:opacity-100",
         className,
       )}
     >
@@ -306,7 +313,12 @@ function AssistantMessageMeta({
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
       {!copyStreaming && message.text?.trim() && (
-        <ReadAloudButton id={`${ctx.routeThreadKey}:${message.id}`} text={message.text} />
+        <ReadAloudButton
+          id={`${ctx.routeThreadKey}:${message.id}`}
+          text={message.text}
+          environmentId={ctx.activeThreadEnvironmentId}
+          windowsDrivePaths={ctx.windowsDrivePaths}
+        />
       )}
       {!message.streaming && (
         <SharedTooltipTrigger
@@ -324,13 +336,12 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const { threadRef, onReplyToResponse } = ctx;
-  const view = useOwnerWindow();
   if (!threadRef || !onReplyToResponse || !message.text.trim()) return null;
 
-  const reply = () => {
+  const reply = (ownerDocument: Document) => {
     // The meta row can sit below trailing tool rows, so the message may be virtualized away.
     const source = [
-      ...view.document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
+      ...ownerDocument.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
     ].find(
       (element) =>
         element.dataset.assistantCitationSource === message.id &&
@@ -367,7 +378,7 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
           size="xs"
           variant="ghost-muted"
           onMouseDown={(event) => event.preventDefault()}
-          onClick={reply}
+          onClick={(event) => reply(event.currentTarget.ownerDocument)}
           data-fork-action="reply"
           aria-label={gt`Reply to this response`}
         />
@@ -447,20 +458,48 @@ export function HtmlRenderTimelineRow({
   row: Extract<TimelineRow, { kind: "html-render" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const active = use(ThreadFindTimelineContext)?.activeFindMatch?.entryId === row.id;
   const { onAppFullscreenChange } = ctx;
   const onFullscreenChange = (fullscreen: boolean) => onAppFullscreenChange(row.id, fullscreen);
+  const { threadRef } = ctx;
+  const selectionAction = (action: typeof ctx.onCiteAssistantText) =>
+    threadRef && action
+      ? (text: string) => action(htmlRenderCitation(threadRef, row.id, text))
+      : undefined;
 
   if (ctx.renderHtmlRender) {
     return <div className="min-w-0 px-1">{ctx.renderHtmlRender(row)}</div>;
   }
   return (
-    <div className="html-preview-lane min-w-0 px-1">
-      <HtmlRenderFrame
-        key={row.htmlRender.attachmentId}
-        environmentId={ctx.activeThreadEnvironmentId}
-        htmlRender={row.htmlRender}
-        threadRef={ctx.threadRef ?? undefined}
-        onFullscreenChange={onFullscreenChange}
+    <div className="html-preview-lane relative min-w-0 px-1">
+      <AssistantCitationSource
+        messageId={MessageId.make(row.id)}
+        itemKey={row.id}
+        {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+        request={ctx.citationRequest}
+        listRef={ctx.listRef}
+        textInFrame
+      >
+        <HtmlRenderFrame
+          onCite={selectionAction(ctx.onCiteAssistantText)}
+          onAskInSideChat={selectionAction(ctx.onAskAssistantTextInSideChat)}
+          key={row.htmlRender.attachmentId}
+          environmentId={ctx.activeThreadEnvironmentId}
+          htmlRender={row.htmlRender}
+          threadRef={ctx.threadRef ?? undefined}
+          onFullscreenChange={onFullscreenChange}
+        />
+      </AssistantCitationSource>
+      {/* The highlight observer needs a data-thread-find-text node to notice this row mounting. */}
+      <span
+        aria-hidden
+        data-thread-find-text
+        data-thread-find-visual
+        className={cn(
+          "pointer-events-none absolute inset-0 rounded-md",
+          active &&
+            "outline-2 outline-(color:--app-theme-search-match-active-background,oklch(0.774202_0.151946_74.331))",
+        )}
       />
     </div>
   );

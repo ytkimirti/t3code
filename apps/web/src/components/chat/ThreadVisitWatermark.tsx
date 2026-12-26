@@ -4,10 +4,10 @@ import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entitie
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
-import { type ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { use, useEffect } from "react";
 import { HiddenThreadContext } from "./backgroundThread";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadHtmlPreviewTheme } from "../../hooks/useHtmlRenderTheme";

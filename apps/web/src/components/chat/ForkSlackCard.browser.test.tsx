@@ -1,4 +1,4 @@
-import type { ForkSlackCard } from "@t3tools/contracts";
+import type { ForkSlackCard } from "@t3tools/contracts/orchestrationV2";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

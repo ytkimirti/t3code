@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { HouseIcon, LayersIcon } from "lucide-react";
 import { useEffect, useEffectEvent, type ReactNode } from "react";

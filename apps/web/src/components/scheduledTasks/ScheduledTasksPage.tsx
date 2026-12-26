@@ -1,10 +1,12 @@
 import { isElectron } from "~/env";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ScheduledTask, ScheduledTaskId } from "@t3tools/contracts";
+import type { EnvironmentId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
+import { formatWholeSecondsDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Link } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import {
@@ -26,11 +28,7 @@ import { environmentAtomList, environmentIdsKey } from "~/state/environmentAtomL
 import { formatEnvironmentQueryError } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import {
-  formatElapsedDurationLabel,
-  formatFullTimestamp,
-  formatShortTimestamp,
-} from "~/timestampFormat";
+import { formatFullTimestamp, formatShortTimestamp } from "~/timestampFormat";
 import { SettingsScopeProvider, useSettingsScope } from "../settings/SettingsScopeContext";
 import {
   ScheduledTaskControls,
@@ -205,7 +203,7 @@ function RunRow({
     never: gt`Never run`,
   }[run.status];
   const duration = run.completedAt
-    ? formatElapsedDurationLabel(run.sentAt, Date.parse(run.completedAt), m)
+    ? formatWholeSecondsDuration(Date.parse(run.completedAt) - Date.parse(run.sentAt), m)
     : null;
   const content = (
     <>
@@ -597,6 +595,7 @@ function TaskWorkspace() {
           initialEnvironmentId={editor.environmentId}
           task={editor.task}
           template={editor.template}
+          finalFocus={undefined}
           onClose={() => setEditor(null)}
         />
       ) : null}

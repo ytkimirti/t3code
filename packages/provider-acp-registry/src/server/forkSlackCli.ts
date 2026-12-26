@@ -160,7 +160,7 @@ export async function runSlackRequest(
           questions: [card.question],
           ...(withdrawn ? { withdrawn } : {}),
         },
-        { method: "slack", requestId: id },
+        id,
       ).pipe(
         Effect.flatMap((reply) => Effect.as(reply.acknowledgeNativeResponse, reply.answers)),
         // The local client, not the ACP transport, owns this request's response.

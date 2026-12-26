@@ -1,4 +1,4 @@
-import { EnvironmentRequestInvalidError } from "@t3tools/contracts";
+import { EnvironmentRequestInvalidError } from "@t3tools/contracts/environmentHttp";
 import { expect, it, vi } from "vite-plus/test";
 import { speechTurn } from "./forkTranscribe";
 

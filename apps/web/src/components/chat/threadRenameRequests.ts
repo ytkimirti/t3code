@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 const THREAD_RENAME_REQUEST_EVENT = "t3:thread-rename-request";
 

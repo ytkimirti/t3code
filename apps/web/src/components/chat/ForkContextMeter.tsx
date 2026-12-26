@@ -1,5 +1,5 @@
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
 import {
   ArrowDownWideNarrowIcon,

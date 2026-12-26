@@ -1,4 +1,4 @@
-import { ProjectId, ScheduledTaskId, ThreadId } from "@t3tools/contracts";
+import { ProjectId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 import { dayStart, workspaceRuns } from "./runHistory";
 
