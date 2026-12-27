@@ -5,6 +5,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { blankMenuBarName } from "./forkMenuBarName.ts";
+
 interface AfterPackContext {
   readonly appOutDir: string;
   readonly packager: { readonly appInfo: { readonly productFilename: string } };
@@ -66,6 +68,7 @@ const pinUnpackedAssetTimes = Effect.fn("pinUnpackedAssetTimes")(function* (
 
 const afterPackEffect = Effect.fn("macosAfterPack")(function* (context: AfterPackContext) {
   yield* pinUnpackedAssetTimes(context);
+  yield* blankMenuBarName(`${context.appOutDir}/${context.packager.appInfo.productFilename}.app`);
   yield* Effect.tryPromise({
     try: () => prepareServerCompileCache(context),
     catch: (cause) => new ServerCompileCacheError({ cause }),
