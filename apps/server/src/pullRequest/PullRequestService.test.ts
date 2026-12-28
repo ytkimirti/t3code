@@ -1599,6 +1599,14 @@ it.effect("routes a hosted reference to another repository through a project on 
     yield* read(11);
     assert.strictEqual(projectReads, readsPerReference * 2 + 2);
 
+    // Fork: so does one client request, which looks its project up several times.
+    const beforeRequest = projectReads;
+    yield* service.withRoutingCredential(
+      { projectId: "frontend" as ProjectId, repository: "acme/api", number: 14 },
+      Effect.all([read(14), read(14)]),
+    );
+    assert.strictEqual(projectReads, beforeRequest + 2);
+
     // A failed read is not replayed to later lookups in the same sweep.
     const recovered = yield* service.withSharedProjectReads(
       Effect.sync(() => {

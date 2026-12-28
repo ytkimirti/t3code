@@ -2325,7 +2325,10 @@ const make = Effect.gen(function* () {
 
   const withRoutingCredential: PullRequestService["Service"]["withRoutingCredential"] = Effect.fn(
     "PullRequestService.withRoutingCredential",
-  )(function* (input, operation) {
+  )(function* (input, request) {
+    // Fork: one request looks its project up several times, which took most of a page's load time.
+    // Shared inside the verified credential only, so every read uses the account it was checked for.
+    const operation = withSharedProjectReads(request);
     if (input.expectedAccountId === undefined) return yield* operation;
     const rejected = () =>
       new PullRequestOperationError({

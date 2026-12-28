@@ -26,7 +26,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 const DEFAULT_REPOSITORY_IDENTITY_CACHE_CAPACITY = 512;
 // Minute-by-minute sweeps need cached hits; clone, publish and PR discovery force refresh.
-const DEFAULT_POSITIVE_CACHE_TTL = Duration.minutes(15);
+// Fork: upstream keeps 15 minutes, which re-ran Git for every tracked repository that often.
+const DEFAULT_POSITIVE_CACHE_TTL = Duration.hours(2);
 const DEFAULT_NEGATIVE_CACHE_TTL = Duration.minutes(1);
 // Pull request reads resolve every project and tracked folder at once, and entries filled
 // together expire together; uncapped, that started hundreds of Git processes in one burst.

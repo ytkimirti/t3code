@@ -100,6 +100,7 @@ import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
 } from "@t3tools/provider-core/server/subagentProjection";
+import { CLAUDE_PROVIDER } from "./Adapters/ClaudeAdapterSupport.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { pullRequestWatchWillWake } from "./pullRequestWatch.ts";
@@ -107,6 +108,8 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 
 const DEFAULT_IDLE_TIMEOUT_MS = 2 * 60 * 1000;
+// Fork: restarting Claude delays the next message by seconds, so it stays longer.
+const FORK_CLAUDE_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 // A runtime that cannot restore its session comes back as a summary of the thread, so it stays longer.
 const NO_RESUME_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_IDLE_PIN_MS = 4 * 60 * 60 * 1000;
@@ -782,7 +785,12 @@ export const layerWithOptions = (
           runtime.providerSession.capabilities.turns.supportsNativeResume === true;
         const timeout = Math.max(
           1,
-          override ?? (canResume ? DEFAULT_IDLE_TIMEOUT_MS : NO_RESUME_IDLE_TIMEOUT_MS),
+          override ??
+            (!canResume
+              ? NO_RESUME_IDLE_TIMEOUT_MS
+              : runtime.driver === CLAUDE_PROVIDER
+                ? FORK_CLAUDE_IDLE_TIMEOUT_MS
+                : DEFAULT_IDLE_TIMEOUT_MS),
         );
         const startedAt =
           override === undefined && canResume ? yield* Clock.currentTimeMillis : undefined;

@@ -304,6 +304,38 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
     }).pipe(Effect.provide(ProcessRunner.layer)),
   );
 
+  it.effect("fork: keeps a found identity for two hours without asking Git again", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-repository-identity-fork-ttl-test-",
+      });
+      yield* git(cwd, ["init"]);
+      yield* git(cwd, ["remote", "add", "origin", "git@github.com:T3Tools/t3code.git"]);
+      const runner = yield* ProcessRunner.ProcessRunner;
+      let runs = 0;
+      const resolver = yield* RepositoryIdentityResolver.make().pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, {
+          run: (input) =>
+            Effect.suspend(() => {
+              runs += 1;
+              return runner.run(input);
+            }),
+        }),
+      );
+      const identity = yield* resolver.resolve(cwd);
+      expect(identity?.canonicalKey).toBe("github.com/t3tools/t3code");
+
+      runs = 0;
+      yield* TestClock.adjust("119 minutes");
+      expect(yield* resolver.resolve(cwd)).toEqual(identity);
+      expect(runs).toBe(0);
+      yield* TestClock.adjust("2 minutes");
+      expect(yield* resolver.resolve(cwd)).toEqual(identity);
+      expect(runs).toBeGreaterThan(0);
+    }).pipe(Effect.provide(ProcessRunner.layer)),
+  );
+
   it.effect("retries a no-remote miss when Git names a relative global config file", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

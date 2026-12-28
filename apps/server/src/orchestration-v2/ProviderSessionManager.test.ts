@@ -79,6 +79,7 @@ import { layerRealGit } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
+import { CLAUDE_PROVIDER } from "./Adapters/ClaudeAdapterSupport.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -1966,6 +1967,12 @@ it.effect.each([
 
 it.effect.each([
   { resume: "native resume", supportsNativeResume: true, minutes: 2 },
+  {
+    resume: "native resume on Claude (fork)",
+    supportsNativeResume: true,
+    runtime: { driver: CLAUDE_PROVIDER },
+    minutes: 30,
+  },
   { resume: "native resume and a viewer", supportsNativeResume: true, viewed: true, minutes: 8 },
   {
     resume: "native resume, its own process and a viewer",
@@ -1994,6 +2001,7 @@ it.effect.each([
     supportsNativeResume,
     canResumeAfterRestart,
     runtimeIdleTimeoutMs,
+    runtime: runtimeOverrides,
     shared = true,
     viewed,
     minutes,
@@ -2060,6 +2068,7 @@ it.effect.each([
             capabilities,
             ...(canResumeAfterRestart === undefined ? {} : { canResumeAfterRestart }),
             ...(runtimeIdleTimeoutMs === undefined ? {} : { runtimeIdleTimeoutMs }),
+            ...(runtimeOverrides === undefined ? {} : { runtime: runtimeOverrides }),
           }),
         ),
       );
