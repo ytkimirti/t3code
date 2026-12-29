@@ -42,6 +42,7 @@ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ForkTalkSidebarItem } from "../forkTalk/ForkTalkSidebarItem";
 import { ForkWebAppSidebarItem } from "../forkWebApp/ForkWebAppSidebarItem";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
@@ -229,6 +230,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleScheduledTasksClick}
             />
           ) : null}
+          <ForkTalkSidebarItem />
           <ForkWebAppSidebarItem />
           <SidebarUtilityItem
             icon={

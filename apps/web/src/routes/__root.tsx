@@ -19,6 +19,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
+import { ForkTalkHost } from "../components/forkTalk/ForkTalkHost";
 import { ForkWebAppFrame } from "../components/forkWebApp/ForkWebAppFrame";
 import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
@@ -238,6 +239,7 @@ function RootRouteBranch() {
       <AppSidebarLayout showSidebar={!isWelcome}>
         <Outlet />
         <ForkWebAppFrame />
+        <ForkTalkHost />
       </AppSidebarLayout>
       {/* Beside the layout, so a pop-out does not read the main window's sidebar state. */}
       <ThreadPopoutHost />

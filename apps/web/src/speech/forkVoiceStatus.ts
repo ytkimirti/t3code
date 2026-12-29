@@ -13,6 +13,9 @@ export function setForkVoiceStatuses(next: ReadonlyMap<string, ForkVoiceStatus>)
 
 export const forkVoiceStatus = (threadKey: string) => statuses.get(threadKey) ?? null;
 
+/** Whether a voice note is recording into any thread. */
+export const isForkDictating = () => [...statuses.values()].includes("dictating");
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);

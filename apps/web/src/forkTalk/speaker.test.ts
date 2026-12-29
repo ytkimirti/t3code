@@ -1,0 +1,107 @@
+import { expect, it, vi } from "vite-plus/test";
+import { type ClipPlayer, Speaker } from "./speaker";
+
+/** Lets every promise already resolved run its continuations. */
+async function settle() {
+  for (let i = 0; i < 30; i++) await Promise.resolve();
+}
+
+function setup() {
+  const played: string[] = [];
+  const released: string[] = [];
+  let end: (() => void) | null = null;
+  const player = {
+    play: vi.fn((url: string) => {
+      played.push(url);
+      return new Promise<void>((resolve) => (end = resolve));
+    }),
+    pause: vi.fn(),
+    resume: vi.fn(),
+    stop: vi.fn(() => end?.()),
+    setRate: vi.fn(),
+  } satisfies ClipPlayer;
+  const synthesize = vi.fn(async (text: string, _signal: AbortSignal) => text);
+  const onError = vi.fn();
+  const speaker = new Speaker(
+    { player, synthesize, release: (url) => released.push(url), onChange: () => {}, onError },
+    3,
+  );
+  const finishClip = async () => {
+    end?.();
+    await settle();
+  };
+  return { speaker, player, played, released, synthesize, onError, finishClip };
+}
+
+it("plays clips in order at the chosen rate and frees each one", async () => {
+  const { speaker, player, played, released, finishClip } = setup();
+  speaker.say("One. Two. Three.");
+  await settle();
+  expect(played).toEqual(["One."]);
+  expect(player.play).toHaveBeenCalledWith("One.", 3);
+  await finishClip();
+  expect(played).toEqual(["One.", "Two. Three."]);
+  expect(speaker.busy).toBe(true);
+  await finishClip();
+  expect(speaker.busy).toBe(false);
+  expect(released).toEqual(played);
+});
+
+it("holds the next clip while paused", async () => {
+  const { speaker, played, finishClip } = setup();
+  speaker.say("One. Two.");
+  await settle();
+  speaker.pause();
+  await finishClip();
+  expect(played).toEqual(["One."]);
+  speaker.resume();
+  await settle();
+  expect(played).toEqual(["One.", "Two."]);
+});
+
+it("forgets everything on stop, even while paused, and can speak again", async () => {
+  const { speaker, played } = setup();
+  speaker.say("One. Two.");
+  await settle();
+  speaker.pause();
+  speaker.stop();
+  speaker.resume();
+  await settle();
+  expect(speaker.busy).toBe(false);
+  speaker.say("New.");
+  await settle();
+  expect(played).toEqual(["One.", "New."]);
+});
+
+it("skips one message and goes on with the next", async () => {
+  const { speaker, played } = setup();
+  speaker.say("One. ", { part: "a" });
+  speaker.say("Still one. ", { part: "a" });
+  speaker.say("Two.", { part: "b" });
+  await settle();
+  speaker.skip();
+  await settle();
+  expect(played).toEqual(["One.", "Two."]);
+});
+
+it("repeats a message that came in pieces, not the remark after it", async () => {
+  const { speaker, played, finishClip } = setup();
+  speaker.say("One. ", { part: "a" });
+  speaker.say("Two. ", { part: "a" });
+  speaker.say("Speed 3.", { repeatable: false });
+  await settle();
+  for (let i = 0; i < 3; i++) await finishClip();
+  speaker.repeat();
+  await settle();
+  await finishClip();
+  expect(played).toEqual(["One.", "Two.", "Speed 3.", "One.", "Two."]);
+});
+
+it("reports a voice that fails instead of going silent", async () => {
+  const { speaker, synthesize, onError } = setup();
+  synthesize.mockRejectedValueOnce(new Error("no model"));
+  speaker.say("One. Two.");
+  await settle();
+  expect(onError).toHaveBeenCalledOnce();
+  expect(speaker.busy).toBe(false);
+});
