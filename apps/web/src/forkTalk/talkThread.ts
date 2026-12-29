@@ -4,7 +4,7 @@ import { finishedLength } from "./talkText";
 type VisibleItems = OrchestrationV2ThreadProjection["visibleTurnItems"];
 
 /** Talk's project is the one titled "Talk", on whichever computer has it. */
-export const TALK_PROJECT_TITLE = "talk";
+const TALK_PROJECT_TITLE = "talk";
 
 export function findTalkProject<Project extends { readonly title: string }>(
   projects: ReadonlyArray<Project>,

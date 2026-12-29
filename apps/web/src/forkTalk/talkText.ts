@@ -22,8 +22,8 @@ export type TalkCommand =
     }
   | { readonly type: "rate"; readonly change?: number; readonly to?: number };
 
-export const TALK_MIN_RATE = 1;
-export const TALK_MAX_RATE = 4;
+const TALK_MIN_RATE = 1;
+const TALK_MAX_RATE = 4;
 export const TALK_DEFAULT_RATE = 3;
 const RATE_STEP = 0.5;
 
