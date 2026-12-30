@@ -254,6 +254,27 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("adds the Talk shortcut to saved shortcuts, and keeps a changed one", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const talkKeys = Effect.map(readKeybindingsConfig(keybindingsConfigPath), (rules) =>
+        rules.filter((rule) => rule.command === "talk.toggle").map((rule) => rule.key),
+      );
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [
+        { key: "mod+j", command: "terminal.toggle" },
+      ]);
+      const keybindings = yield* Keybindings.Keybindings;
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.deepEqual(yield* talkKeys, ["ctrl+shift+space"]);
+
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [
+        { key: "mod+shift+y", command: "talk.toggle" },
+      ]);
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.deepEqual(yield* talkKeys, ["mod+shift+y"]);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("moves the saved Ctrl+Tab defaults to sidebar order only once", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;

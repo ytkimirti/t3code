@@ -1,4 +1,4 @@
-import { isMacPlatform } from "@t3tools/shared/keybindingMatching";
+import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import { AudioLinesIcon } from "lucide-react";
 import type { MouseEvent } from "react";
@@ -6,7 +6,9 @@ import type { MouseEvent } from "react";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { readTalkThread, toggleTalk, useTalk } from "../../forkTalk/talkSession";
 import { useWaitingTalkThread } from "../../forkTalk/talkSidebar";
+import { shortcutLabelForCommand } from "../../keybindings";
 import { readLocalApi } from "../../localApi";
+import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "~/lib/utils";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar";
@@ -20,7 +22,10 @@ export function ForkTalkSidebarItem() {
   const showTalk = useShowTalkThread();
   const { isMobile, setOpenMobile } = useSidebar();
   const label = gt({ context: "spoken conversation with the agent" })`Talk`;
-  const shortcut = isMacPlatform(navigator.platform) ? "⌃⇧Space" : "Ctrl+Shift+Space";
+  const shortcut = shortcutLabelForCommand(
+    useAtomValue(primaryServerKeybindingsAtom),
+    "talk.toggle",
+  );
   const closeSidebar = () => {
     if (isMobile) setOpenMobile(false);
   };
@@ -54,7 +59,7 @@ export function ForkTalkSidebarItem() {
             <AudioLinesIcon />
           </SidebarMenuButton>
         }
-        label={waiting ? gt`Talk needs your answer` : `${label} (${shortcut})`}
+        label={waiting ? gt`Talk needs your answer` : shortcut ? `${label} (${shortcut})` : label}
       />
       {on || waiting ? (
         <span

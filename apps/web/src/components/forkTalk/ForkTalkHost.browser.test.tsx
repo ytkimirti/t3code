@@ -3,7 +3,6 @@ import { expect, it, vi } from "vite-plus/test";
 import { readTalk, type TalkView } from "../../forkTalk/talkSession";
 import { render } from "../../../test/render";
 import { ForkTalkHost, ForkTalkPill } from "./ForkTalkHost";
-import { isTalkToggle } from "./talkControls";
 
 const pill = (view: Partial<TalkView>) => {
   const actions = { onOpen: vi.fn(), onSleep: vi.fn(), onEnd: vi.fn() };
@@ -30,11 +29,4 @@ it("tells how to wake it", async () => {
   await using screen = await render(element);
   await expect.element(screen.getByRole("status")).toHaveTextContent("Asleep, say “wake up”");
   await expect.element(screen.getByRole("button", { name: "Wake up", exact: true })).toBeVisible();
-});
-
-it("toggles on Ctrl+Shift+Space only", () => {
-  const key = { code: "Space", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false };
-  expect(isTalkToggle(key)).toBe(true);
-  expect(isTalkToggle({ ...key, metaKey: true })).toBe(false);
-  expect(isTalkToggle({ ...key, shiftKey: false })).toBe(false);
 });

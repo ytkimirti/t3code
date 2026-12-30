@@ -36,6 +36,7 @@ vi.mock(import("~/state/server"), async (original) => {
     { key: "mod+shift+u", command: "thread.nextUnread" },
     { key: "ctrl+e", command: "thread.next", when: "!terminalFocus" },
     { key: "ctrl+q", command: "thread.previous", when: "!terminalFocus" },
+    { key: "ctrl+shift+space", command: "talk.toggle" },
   ]);
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
 });
@@ -128,6 +129,17 @@ it("hides Talk, shows when it waits, and turns it on and off in place", async ()
   await vi.waitFor(() => expect(readTalk().status).toBe("starting"));
   await userEvent.keyboard("{Control>}{Shift>} {/Shift}{/Control}");
   await vi.waitFor(() => expect(readTalk().status).toBe("off"));
+  // A focused terminal, which keeps the keys it handles, does not take this one.
+  const terminal = document.createElement("input");
+  document.body.append(terminal);
+  using _terminal = { [Symbol.dispose]: () => terminal.remove() };
+  terminal.setAttribute("data-terminal-owner", "drawer");
+  terminal.addEventListener("keydown", (event) => event.stopPropagation());
+  for (const status of ["starting", "off"]) {
+    terminal.focus();
+    await userEvent.keyboard("{Control>}{Shift>} {/Shift}{/Control}");
+    await vi.waitFor(() => expect(readTalk().status).toBe(status));
+  }
   expect(app.router.history.location.pathname).toBe(path);
 
   const waiting = page.getByRole("button", { name: "Talk needs your answer", exact: true });

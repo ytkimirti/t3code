@@ -14,11 +14,12 @@ import {
 import { useWaitingTalkThread } from "../../forkTalk/talkSidebar";
 import { cn } from "~/lib/utils";
 import { buildThreadRouteParams, isThreadRoutePathname } from "../../threadRoutes";
+import { registerCommands } from "../../shortcuts/dispatcher";
 import { VOICE_LEVEL_PILL_SURFACE } from "../chat/VoiceInputPill";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
-import { isTalkToggle, useShowTalkThread } from "./talkControls";
+import { useShowTalkThread } from "./talkControls";
 
 function useStatusText({ status, downloading, problem }: TalkView): string {
   const gt = useGT();
@@ -54,17 +55,22 @@ export function ForkTalkHost() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resumes the conversation an app reload cut off
   useEffect(resumeTalk, []);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener for the Talk shortcut
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !isTalkToggle(event)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!event.repeat) toggleTalk();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the Talk shortcut for as long as the app is mounted
+  useEffect(
+    () =>
+      registerCommands(
+        {
+          "talk.toggle": (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) toggleTalk();
+          },
+        },
+        // A focused terminal would send the key to its shell.
+        { capture: true },
+      ),
+    [],
+  );
 
   // A new conversation takes the old one's place on screen, but never another page's.
   const shown = useRef<TalkView["thread"]>(null);

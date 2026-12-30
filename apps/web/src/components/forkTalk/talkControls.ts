@@ -14,12 +14,3 @@ export function useShowTalkThread() {
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(thread) });
   };
 }
-
-/** Turns Talk on or off: Ctrl+Shift+Space on every platform. */
-export function isTalkToggle(
-  event: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">,
-): boolean {
-  return (
-    event.code === "Space" && event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey
-  );
-}
