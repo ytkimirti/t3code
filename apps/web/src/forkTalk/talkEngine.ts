@@ -306,6 +306,12 @@ export class TalkEngine {
       const rate = clampRate(command.to ?? speaker.rate + (command.change ?? 0));
       speaker.setRate(rate);
       this.ports.saveRate(rate);
+      if (command.thenRepeat && speaker.canRepeat) {
+        this.endInterruption();
+        speaker.repeat();
+        this.ports.onChange();
+        return true;
+      }
       this.dismiss();
       if (!speaking) speaker.say(`Speed ${rate}.`, { repeatable: false });
       return true;

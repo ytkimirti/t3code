@@ -205,6 +205,16 @@ describe("commands", () => {
     expect(said).toEqual(["Speed 2.5."]);
   });
 
+  it("changes the speed and says the last answer again", async () => {
+    await speak("The build passed.");
+    endClip?.();
+    await settle();
+    await say("Slower, and, say it again.");
+    expect(ports.saveRate).toHaveBeenCalledWith(2.5);
+    expect(said).toEqual(["The build passed.", "The build passed."]);
+    expect(sent).toEqual([]);
+  });
+
   it("sends a word that means nothing as a command right now", async () => {
     await say("Next.");
     expect(sent.map(({ text }) => text)).toEqual(["Next."]);

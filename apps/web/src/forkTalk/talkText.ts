@@ -21,7 +21,13 @@ export type TalkCommand =
         | "status"
         | "end";
     }
-  | { readonly type: "rate"; readonly change?: number; readonly to?: number };
+  | {
+      readonly type: "rate";
+      readonly change?: number;
+      readonly to?: number;
+      /** "Slower, and say it again." */
+      readonly thenRepeat?: true;
+    };
 
 const TALK_MIN_RATE = 1;
 const TALK_MAX_RATE = 4;
@@ -131,13 +137,66 @@ const words = (text: string) =>
 
 const NUMBERS: Readonly<Record<string, number>> = {
   one: 1,
+  "one point five": 1.5,
   "one and a half": 1.5,
   two: 2,
+  // What the recognizer makes of "speed two" and "speed four".
+  to: 2,
+  too: 2,
+  for: 4,
+  "two point five": 2.5,
   "two and a half": 2.5,
   three: 3,
+  "three point five": 3.5,
   "three and a half": 3.5,
   four: 4,
 };
+
+const SPEED =
+  /^(?:(?:set|change|put|make|turn)(?: it)?(?: to| at)? )?(?:the |your )?speed (?:to |at )?(.+?)(?: ?x| times)?$/;
+const RATE_FILLER = new Set(["a", "bit", "little", "please", "okay", "ok", "now", "um", "uh"]);
+/** Only with these is "much" or "can you" about the voice, not an answer or a request. */
+const ABOUT_THE_VOICE = /\b(?:talk|speak)(?:ing)?\b/;
+const VOICE_FILLER = new Set(["can", "could", "you", "much", "even", "more", "youre", "are"]);
+
+/** "Slower, slow, slow": nothing but words for one direction. Said more than once, it counts double. */
+function rateChange(phrase: string): TalkCommand | null {
+  const aboutVoice = ABOUT_THE_VOICE.test(phrase);
+  const said = phrase
+    .replace(/\btoo fast\b|\bslow down\b/g, "slower")
+    .replace(/\btoo slow\b|\bspeed up\b/g, "faster")
+    .replace(new RegExp(ABOUT_THE_VOICE, "g"), "")
+    .split(" ")
+    .filter((word) => word && !RATE_FILLER.has(word) && !(aboutVoice && VOICE_FILLER.has(word)));
+  const slower = said.filter((word) => /^slow(?:er|ly)?$/.test(word)).length;
+  const faster = said.filter((word) => /^fast(?:er)?$/.test(word)).length;
+  if (said.length === 0 || (slower !== said.length && faster !== said.length)) return null;
+  // One bare "slow" or "fast" may be the answer to a question.
+  if (said.length === 1 && !said[0]!.endsWith("er") && !aboutVoice) return null;
+  const change = RATE_STEP * (said.length > 1 ? 2 : 1);
+  return { type: "rate", change: slower ? -change : change };
+}
+
+/** "Wait, wait, wait" as "wait". */
+function saidOnce(spoken: ReadonlyArray<string>) {
+  for (let length = 1; length <= spoken.length / 2; length++) {
+    if (
+      spoken.length % length === 0 &&
+      spoken.every((word, index) => word === spoken[index % length])
+    )
+      return spoken.slice(0, length).join(" ");
+  }
+  return null;
+}
+
+function phraseCommand(phrase: string): TalkCommand | null {
+  const known = BY_PHRASE.get(phrase);
+  if (known) return known;
+  if (phrase === "normal speed") return { type: "rate", to: 1 };
+  const speed = SPEED.exec(phrase)?.[1];
+  const to = speed === undefined ? Number.NaN : (NUMBERS[speed] ?? Number(speed));
+  return Number.isFinite(to) ? { type: "rate", to: clampRate(to) } : null;
+}
 
 /** A command only when it is all the user said, so "stop the build" still reaches the agent. */
 export function talkCommand(text: string): TalkCommand | null {
@@ -145,12 +204,17 @@ export function talkCommand(text: string): TalkCommand | null {
   while (/^(?:please|okay|ok|hey|now|um|uh)$/.test(spoken[0] ?? "")) spoken.shift();
   while (/^(?:please|now)$/.test(spoken.at(-1) ?? "")) spoken.pop();
   const phrase = spoken.join(" ");
-  const known = BY_PHRASE.get(phrase);
-  if (known) return known;
-  if (phrase === "normal speed") return { type: "rate", to: 1 };
-  const speed = /^(?:set )?(?:the )?speed (?:to )?(.+?)(?: ?x| times)?$/.exec(phrase)?.[1];
-  const to = speed === undefined ? Number.NaN : (NUMBERS[speed] ?? Number(speed));
-  return Number.isFinite(to) ? { type: "rate", to: clampRate(to) } : null;
+  const command = phraseCommand(phrase) ?? rateChange(phrase);
+  if (command) return command;
+  const once = saidOnce(spoken);
+  const repeated = once === null ? null : phraseCommand(once);
+  // Granting a permission takes the exact words.
+  if (repeated && repeated.type !== "approve") return repeated;
+  const [, first, second] =
+    /^(.+?) (?:and (?:then )?)?((?:say|repeat) .+|repeat)$/.exec(phrase) ?? [];
+  if (first === undefined || BY_PHRASE.get(second!)?.type !== "repeat") return null;
+  const rate = phraseCommand(first) ?? rateChange(first);
+  return rate?.type === "rate" ? { ...rate, thenRepeat: true } : null;
 }
 
 export const clampRate = (rate: number) =>

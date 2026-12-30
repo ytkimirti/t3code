@@ -25,6 +25,56 @@ describe("talkCommand", () => {
     expect(talkCommand("Set speed to three.")).toEqual({ type: "rate", to: 3 });
     expect(talkCommand("Speed 9x")).toEqual({ type: "rate", to: 4 });
     expect(talkCommand("Speed of the page is bad.")).toBeNull();
+    expect(talkCommand("Set it to speed one, please.")).toEqual({ type: "rate", to: 1 });
+    expect(talkCommand("Speed one point five.")).toEqual({ type: "rate", to: 1.5 });
+    expect(talkCommand("Speed one. Speed one.")).toEqual({ type: "rate", to: 1 });
+    expect(talkCommand("Speed to.")).toEqual({ type: "rate", to: 2 });
+  });
+
+  it.each([
+    ["Slower, slow, slow.", -1],
+    ["Slower. Slower.", -1],
+    ["Too fast, slow down!", -1],
+    ["A bit slower.", -0.5],
+    ["Can you talk a little slower?", -0.5],
+    ["Speak slowly.", -0.5],
+    ["You're talking too fast.", -0.5],
+    ["Too slow.", 0.5],
+    ["Faster, faster.", 1],
+  ])("hears %s as a change of speed", (text, change) => {
+    expect(talkCommand(text)).toEqual({ type: "rate", change });
+  });
+
+  it.each([
+    "I already did that slower.",
+    "Slow.",
+    "Fast.",
+    "Much faster.",
+    "The build is too slow.",
+    "Make it faster.",
+    "Slower or faster?",
+    "Can you?",
+    "Speed one, and first, start another thread.",
+    "Approve, approve.",
+    "Slower, and say hello.",
+    "Stop and say it again.",
+  ])("leaves %s to the agent", (text) => {
+    expect(talkCommand(text)).toBeNull();
+  });
+
+  it("hears a command said more than once, or a speed with a repeat", () => {
+    expect(talkCommand("Wait, wait, wait.")).toEqual({ type: "pause" });
+    expect(talkCommand("Hold on. Hold on.")).toEqual({ type: "pause" });
+    expect(talkCommand("Slower, and, say it again.")).toEqual({
+      type: "rate",
+      change: -0.5,
+      thenRepeat: true,
+    });
+    expect(talkCommand("Speed one and repeat that.")).toEqual({
+      type: "rate",
+      to: 1,
+      thenRepeat: true,
+    });
   });
 });
 
