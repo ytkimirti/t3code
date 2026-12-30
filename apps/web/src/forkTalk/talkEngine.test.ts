@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { type ClipPlayer, Speaker } from "./speaker";
 import { TalkEngine, type TalkPorts } from "./talkEngine";
+import { RECORDED } from "./talkVoice";
 
 /** Lets every promise already resolved run its continuations. */
 async function settle() {
@@ -164,6 +165,17 @@ describe("interrupting the voice", () => {
     expect(sent).toEqual([]);
     expect(ports.cancelTurn).not.toHaveBeenCalled();
   });
+
+  it("does not answer its own failure message, which the user can still interrupt", async () => {
+    const { text, url } = RECORDED.failed;
+    ports.speaker.sayRecorded(text, url);
+    await say(text);
+    expect(sent).toEqual([]);
+    expect(player.resume).toHaveBeenCalled();
+    await say("Open the pull request.");
+    expect(sent.map((message) => message.text)).toEqual(["Open the pull request."]);
+    expect(ports.speaker.busy).toBe(false);
+  });
 });
 
 describe("commands", () => {
@@ -236,6 +248,16 @@ describe("announcements", () => {
     engine.wake();
     await audio(0, 100);
     expect(said).toEqual(["6 updates."]);
+  });
+
+  it("wait until there is a voice to say them", async () => {
+    ports.speaker.off = true;
+    engine.announce({ text: "Deploy needs approval.", note: "deploy" });
+    await audio(0, 3_000);
+    expect(said).toEqual([]);
+    ports.speaker.off = false;
+    await audio(0, 100);
+    expect(said).toEqual(["Deploy needs approval."]);
   });
 
   it("a permission is answered by the user's word, once", async () => {

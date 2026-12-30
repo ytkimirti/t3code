@@ -105,3 +105,50 @@ it("reports a voice that fails instead of going silent", async () => {
   expect(onError).toHaveBeenCalledOnce();
   expect(speaker.busy).toBe(false);
 });
+
+it("reports a broken voice once, until it has spoken again", async () => {
+  const { speaker, synthesize, onError, finishClip } = setup();
+  synthesize.mockRejectedValueOnce(new Error("one")).mockRejectedValueOnce(new Error("two"));
+  speaker.say("One.");
+  await settle();
+  speaker.say("Two.");
+  await settle();
+  expect(onError.mock.calls.map(([, repeated]) => repeated)).toEqual([false, true]);
+  speaker.say("Three.");
+  await settle();
+  await finishClip();
+  synthesize.mockRejectedValueOnce(new Error("four"));
+  speaker.say("Four.");
+  await settle();
+  expect(onError).toHaveBeenLastCalledWith(expect.any(Error), false);
+});
+
+it("plays a recording like speech, though the voice is off", async () => {
+  const { speaker, player, synthesize, released, played, finishClip } = setup();
+  speaker.off = true;
+  speaker.sayRecorded("It broke.", "broke.mp3");
+  await settle();
+  expect(player.play).toHaveBeenCalledWith("broke.mp3", 3);
+  expect(speaker.recentText).toBe("It broke.");
+  speaker.pause();
+  expect(player.pause).toHaveBeenCalled();
+  speaker.resume();
+  await finishClip();
+  expect(speaker.busy).toBe(false);
+  expect(synthesize).not.toHaveBeenCalled();
+  expect(released).toEqual([]);
+  expect(played).toEqual(["broke.mp3"]);
+});
+
+it("keeps what it could not say while off for repeat", async () => {
+  const { speaker, synthesize, played } = setup();
+  speaker.off = true;
+  speaker.say("The answer.");
+  await settle();
+  expect(speaker.busy).toBe(false);
+  expect(synthesize).not.toHaveBeenCalled();
+  speaker.off = false;
+  speaker.repeat();
+  await settle();
+  expect(played).toEqual(["The answer."]);
+});

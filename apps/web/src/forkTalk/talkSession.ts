@@ -32,6 +32,7 @@ import {
 import { TalkEngine, type TalkStatus } from "./talkEngine";
 import { clampRate, firstSentence, TALK_DEFAULT_RATE } from "./talkText";
 import { findTalkProject, latestTalkThread, ReplyReader, talkMessage } from "./talkThread";
+import { readyVoice, RECORDED } from "./talkVoice";
 
 const RATE_KEY = "t3code:fork-talk:rate";
 const ACTIVE_KEY = "t3code:fork-talk:active";
@@ -134,6 +135,7 @@ const savedRate = () => clampRate(Number(localStorage.getItem(RATE_KEY)) || TALK
 class TalkSession {
   private readonly closed = new AbortController();
   private engine: TalkEngine | null = null;
+  private speaker: Speaker | null = null;
   private microphone: OpenMicrophone | null = null;
   private thread: ScopedThreadRef | null = null;
   private replies = new ReplyReader(false);
@@ -200,12 +202,15 @@ class TalkSession {
       publish({ ...view, problem: "project" });
       engine.fail("I need a project called Talk to work in. Please make one.");
     }
-    try {
-      await prepareTalkVoice(connection(), signal, () => publish({ ...view, downloading: true }));
-      publish({ ...view, downloading: false });
-    } catch (error) {
-      if (!signal.aborted) this.voiceFailed(error);
-    }
+    await readyVoice(
+      this.speaker!,
+      {
+        prepare: async (onDownload) => prepareTalkVoice(connection(), signal, onDownload),
+        onDownloading: (downloading) => publish({ ...view, downloading }),
+        onError: (error) => console.error("[talk] voice", error),
+      },
+      signal,
+    );
   }
 
   close(problem: TalkProblem) {
@@ -281,10 +286,15 @@ class TalkSession {
         synthesize: async (text, signal) => synthesizeClip(connection(), text, signal),
         release: (url) => URL.revokeObjectURL(url),
         onChange: () => this.refresh(),
-        onError: (error) => this.voiceFailed(error),
+        onError: (error, repeated) => {
+          console.error("[talk] voice", error);
+          // Silence would go unexplained, but once is enough.
+          if (!repeated) speaker.sayRecorded(RECORDED.failed.text, RECORDED.failed.url);
+        },
       },
       savedRate(),
     );
+    this.speaker = speaker;
     return new TalkEngine(scorer, {
       speaker,
       transcribe: async (audio, signal) => localSpeech(connection()).transcribe(audio, signal),
@@ -367,15 +377,6 @@ class TalkSession {
     if (status === "listening" || status === "asleep" || Date.now() - this.lastHold < 5_000) return;
     this.lastHold = Date.now();
     window.dispatchEvent(new Event("fork:activity"));
-  }
-
-  private voiceFailed(error: unknown) {
-    console.error("[talk] voice", error);
-    publish({ ...view, downloading: false });
-    // The system's voice says what went wrong, or the silence would go unexplained.
-    window.speechSynthesis?.speak(
-      new SpeechSynthesisUtterance("The voice stopped working. I can still hear you."),
-    );
   }
 
   private follow(ref: ScopedThreadRef | null, fresh: boolean) {

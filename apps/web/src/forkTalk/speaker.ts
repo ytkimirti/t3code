@@ -15,7 +15,8 @@ export interface SpeakerPorts {
   readonly synthesize: (text: string, signal: AbortSignal) => Promise<string>;
   readonly release: (url: string) => void;
   readonly onChange: () => void;
-  readonly onError: (error: unknown) => void;
+  /** `repeated` when the speech before this failed too, so the user already knows. */
+  readonly onError: (error: unknown, repeated: boolean) => void;
 }
 
 interface Clip {
@@ -24,6 +25,8 @@ interface Clip {
   readonly group: number;
   audio: Promise<string> | null;
   readonly abort: AbortController;
+  /** A finished recording, which needs no synthesis. */
+  readonly recorded: boolean;
 }
 
 /** Clips synthesized ahead of the one playing. The model speaks one at a time, in order. */
@@ -42,6 +45,9 @@ export class Speaker {
   private synthesis: Promise<unknown> = Promise.resolve();
   private heard: string[] = [];
   private lastSaid = "";
+  private failing = false;
+  /** The voice is not installed yet: what it would say is only kept for `repeat`. */
+  off = false;
   rate: number;
 
   constructor(ports: SpeakerPorts, rate: number) {
@@ -72,8 +78,34 @@ export class Speaker {
       this.lastSaid = continues ? `${this.lastSaid}${markdown}` : markdown;
       this.lastPart = options.part ?? null;
     }
+    if (this.off) return;
     for (const text of clips)
-      this.queue.push({ text, group, audio: null, abort: new AbortController() });
+      this.queue.push({
+        text,
+        group,
+        audio: null,
+        abort: new AbortController(),
+        recorded: false,
+      });
+    this.play();
+  }
+
+  /**
+   * Plays a recording of `text`, for when the voice cannot speak. It goes through the same player
+   * as the voice, so the microphone's echo cancellation covers it and the user can interrupt it.
+   */
+  sayRecorded(text: string, url: string) {
+    this.queue.push({
+      text,
+      group: ++this.groups,
+      audio: Promise.resolve(url),
+      abort: new AbortController(),
+      recorded: true,
+    });
+    this.play();
+  }
+
+  private play() {
     this.fill();
     void this.run();
     this.ports.onChange();
@@ -165,15 +197,18 @@ export class Speaker {
         if (this.queue[0] === clip) {
           this.heard = [...this.heard.slice(-1), clip.text];
           await this.ports.player.play(url, this.rate);
+          if (!clip.recorded) this.failing = false;
         }
       } catch (error) {
         if (!clip.abort.signal.aborted) {
           // Silence would look like "nothing to say", so the owner hears about it.
           this.queue = [];
-          this.ports.onError(error);
+          const repeated = this.failing;
+          this.failing = true;
+          this.ports.onError(error, repeated);
         }
       } finally {
-        if (url !== null) this.ports.release(url);
+        if (url !== null && !clip.recorded) this.ports.release(url);
       }
       if (this.queue[0] === clip) this.queue.shift();
       this.fill();

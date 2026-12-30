@@ -361,7 +361,12 @@ export class TalkEngine {
       this.workingMs = 0;
       return;
     }
-    if (this.notices.length > 0 && this.tracker.quietMs >= NOTICE_QUIET_MS) {
+    // Without a voice they wait, or a permission would be asked for in silence.
+    if (
+      this.notices.length > 0 &&
+      !this.ports.speaker.off &&
+      this.tracker.quietMs >= NOTICE_QUIET_MS
+    ) {
       const [notice, ...rest] = this.notices.splice(
         0,
         this.notices.length > 4 ? this.notices.length : 1,
