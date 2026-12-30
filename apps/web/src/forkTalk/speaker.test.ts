@@ -152,3 +152,33 @@ it("keeps what it could not say while off for repeat", async () => {
   await settle();
   expect(played).toEqual(["The answer."]);
 });
+
+it("a new voice is heard from the next clip, not in the one playing", async () => {
+  const { speaker, played, released, synthesize, finishClip } = setup();
+  let voice = "old";
+  synthesize.mockImplementation(async (text) => `${voice}: ${text}`);
+  speaker.say("One. Two.");
+  await settle();
+  voice = "new";
+  speaker.revoice();
+  await settle();
+  await finishClip();
+  expect(played).toEqual(["old: One.", "new: Two."]);
+  await finishClip();
+  expect(released.toSorted()).toEqual(["new: Two.", "old: One.", "old: Two."]);
+  expect(speaker.busy).toBe(false);
+});
+
+it("a new voice replaces a clip still waiting to play", async () => {
+  const { speaker, played, synthesize } = setup();
+  let voice = "old";
+  synthesize.mockImplementation(async (text) => `${voice}: ${text}`);
+  speaker.pause();
+  speaker.say("One.");
+  await settle();
+  voice = "new";
+  speaker.revoice();
+  speaker.resume();
+  await settle();
+  expect(played).toEqual(["new: One."]);
+});

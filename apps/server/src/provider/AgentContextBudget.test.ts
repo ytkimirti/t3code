@@ -370,7 +370,9 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
           JSON.stringify(
             mcp.tools
               // No agent in a thread is offered these, so they cost no agent any context.
-              .filter(({ annotations }) => {
+              .filter(({ annotations, tool }) => {
+                // Fork: outside the committed value, so upstream's changes to it merge cleanly.
+                if (tool.name === "t3_talk_voice") return false;
                 const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
                 return (
                   enabledWhen !== McpInvocationContext.hiddenFromThreads &&

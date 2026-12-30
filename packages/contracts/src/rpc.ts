@@ -12,6 +12,7 @@ import {
   AgentToolsListError,
   AgentToolsListInput,
 } from "./agentTools.ts";
+import { TalkVoiceAnswer, TalkVoiceRequest, TalkVoiceSubscribeInput } from "./forkTalk.ts";
 import {
   McpAppCallToolInput,
   McpAppCallToolResult,
@@ -809,6 +810,8 @@ export const WS_METHODS = {
   projectCloneCancel: "projectClone.cancel",
   projectCloneRetry: "projectClone.retry",
   subscribeProjectClones: "subscribeProjectClones",
+  subscribeForkTalkVoice: "subscribeForkTalkVoice",
+  forkTalkVoiceAnswer: "forkTalk.voiceAnswer",
 
   subscribeVcsStatus: "subscribeVcsStatus",
   subscribeVcsBranch: "subscribeVcsBranch",
@@ -1826,6 +1829,18 @@ const WsSubscribeProjectClonesRpc = Rpc.make(WS_METHODS.subscribeProjectClones, 
   success: ProjectCloneListEvent,
   error: EnvironmentAuthorizationError,
   stream: true,
+});
+
+const WsSubscribeForkTalkVoiceRpc = Rpc.make(WS_METHODS.subscribeForkTalkVoice, {
+  payload: TalkVoiceSubscribeInput,
+  success: TalkVoiceRequest,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsForkTalkVoiceAnswerRpc = Rpc.make(WS_METHODS.forkTalkVoiceAnswer, {
+  payload: TalkVoiceAnswer,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsSourceControlPublishRepositoryRpc = Rpc.make(WS_METHODS.sourceControlPublishRepository, {
@@ -2973,6 +2988,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectCloneCancelRpc,
   WsProjectCloneRetryRpc,
   WsSubscribeProjectClonesRpc,
+  WsSubscribeForkTalkVoiceRpc,
+  WsForkTalkVoiceAnswerRpc,
   WsProjectsListEntriesRpc,
   WsProjectsListIgnoredFilesRpc,
   WsProjectsReadFileRpc,

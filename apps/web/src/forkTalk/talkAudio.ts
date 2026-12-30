@@ -6,6 +6,8 @@ import {
   startSpeechSynthesis,
 } from "@t3tools/client-runtime/voice-input";
 
+import type { TalkVoiceName } from "@t3tools/contracts/forkTalk";
+
 import { chooseRecordingMicrophone } from "../speech/browserMicrophones";
 import workletUrl from "../speech/pcmWorklet.ts?worker&url";
 import { runEnvironmentSpeech } from "../speech/runEnvironmentSpeech";
@@ -15,11 +17,10 @@ import type { ClipPlayer } from "./speaker";
 import type { TalkTone } from "./talkEngine";
 
 /**
- * Of the local voices, the easiest to understand at 3x: played that fast, a recognizer misheard
- * 2.5% of its words against 1.5% at normal speed. Asking the model itself to speak faster garbles
- * it, so clips are made at normal speed and the player speeds them up.
+ * Asking the model itself to speak faster garbles it, so clips are made at normal speed and the
+ * player speeds them up.
  */
-const VOICE = { model: "supertonic-3", voice: "M2", speed: 1, language: "en" } as const;
+const VOICE = { model: "supertonic-3", speed: 1, language: "en" } as const;
 
 export async function loadSpeechDetector(): Promise<SileroVad> {
   const response = await fetch(weightsUrl);
@@ -49,10 +50,11 @@ export async function prepareTalkVoice(
 export async function synthesizeClip(
   prepared: PreparedConnection,
   text: string,
+  voice: TalkVoiceName,
   signal: AbortSignal,
 ) {
   const { url } = await runEnvironmentSpeech(
-    startSpeechSynthesis(prepared, "local", { ...VOICE, text }),
+    startSpeechSynthesis(prepared, "local", { ...VOICE, voice, text }),
     { signal },
   );
   const response = await fetch(url, { signal });
@@ -60,7 +62,7 @@ export async function synthesizeClip(
   return URL.createObjectURL(await response.blob());
 }
 
-export function createClipPlayer(audio = new Audio()): ClipPlayer {
+export function createClipPlayer(audio: HTMLAudioElement): ClipPlayer {
   let finish: (() => void) | null = null;
   audio.preservesPitch = true;
   return {

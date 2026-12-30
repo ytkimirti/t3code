@@ -3,6 +3,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { TalkVoiceChange } from "@t3tools/contracts/forkTalk";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -32,11 +33,12 @@ import {
 import { TalkEngine, type TalkStatus } from "./talkEngine";
 import { useUiStateStore } from "../uiStateStore";
 import { TalkJobs } from "./talkJobs";
-import { clampRate, firstSentence, TALK_DEFAULT_RATE } from "./talkText";
+import { changeTalkSettings, loadTalkSettings, saveTalkSettings } from "./talkSettings";
+import { firstSentence } from "./talkText";
 import { findTalkProject, latestTalkThread, ReplyReader, talkMessage } from "./talkThread";
 import { readyVoice, RECORDED } from "./talkVoice";
+import { serveVoiceRequests } from "./talkVoiceRequests";
 
-const RATE_KEY = "t3code:fork-talk:rate";
 const ACTIVE_KEY = "t3code:fork-talk:active";
 const JOBS_KEY = "t3code:fork-talk:jobs";
 const LOCK = "t3-fork-talk";
@@ -138,12 +140,12 @@ function currentTalkThread() {
   return thread && scopeThreadRef(thread.environmentId, thread.id);
 }
 
-const savedRate = () => clampRate(Number(localStorage.getItem(RATE_KEY)) || TALK_DEFAULT_RATE);
-
 class TalkSession {
   private readonly closed = new AbortController();
   private engine: TalkEngine | null = null;
   private speaker: Speaker | null = null;
+  private settings = loadTalkSettings();
+  private readonly audio = new Audio();
   private microphone: OpenMicrophone | null = null;
   private thread: ScopedThreadRef | null = null;
   private replies = new ReplyReader(false);
@@ -306,8 +308,9 @@ class TalkSession {
   ) {
     const speaker = new Speaker(
       {
-        player: createClipPlayer(),
-        synthesize: async (text, signal) => synthesizeClip(connection(), text, signal),
+        player: createClipPlayer(this.audio),
+        synthesize: async (text, signal) =>
+          synthesizeClip(connection(), text, this.settings.voice, signal),
         release: (url) => URL.revokeObjectURL(url),
         onChange: () => this.refresh(),
         onError: (error, repeated) => {
@@ -316,8 +319,9 @@ class TalkSession {
           if (!repeated) speaker.sayRecorded(RECORDED.failed.text, RECORDED.failed.url);
         },
       },
-      savedRate(),
+      this.settings.speed,
     );
+    this.audio.volume = this.settings.volume / 100;
     this.speaker = speaker;
     return new TalkEngine(scorer, {
       speaker,
@@ -335,11 +339,22 @@ class TalkSession {
       },
       jobs: () => this.jobs.spoken(),
       dropReplies: () => this.replies.drop(),
-      saveRate: (rate) => localStorage.setItem(RATE_KEY, String(rate)),
+      saveRate: (speed) => void this.changeVoice({ speed }),
       dictating: isForkDictating,
       end: () => this.close(null),
       onChange: () => this.refresh(),
     });
+  }
+
+  /** From a spoken command or the agent's tool. */
+  private changeVoice(change: TalkVoiceChange) {
+    const before = this.settings;
+    this.settings = changeTalkSettings(before, change);
+    saveTalkSettings(this.settings);
+    this.speaker?.setRate(this.settings.speed);
+    this.audio.volume = this.settings.volume / 100;
+    if (this.settings.voice !== before.voice) this.speaker?.revoice();
+    return this.settings;
   }
 
   private tone(tone: Parameters<typeof playTone>[1]) {
@@ -418,7 +433,12 @@ class TalkSession {
       const projection = Option.getOrNull(appAtomRegistry.get(atom).data);
       if (projection && this.thread === ref) this.update(projection);
     };
-    this.unfollow = appAtomRegistry.subscribe(atom, read);
+    const unread = appAtomRegistry.subscribe(atom, read);
+    const unserve = serveVoiceRequests(ref, (change) => this.changeVoice(change));
+    this.unfollow = () => {
+      unread();
+      unserve();
+    };
     read();
     this.refresh();
   }

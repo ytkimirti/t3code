@@ -1,3 +1,4 @@
+import { TALK_SPEED } from "@t3tools/contracts/forkTalk";
 import {
   readAloudSentenceEnds,
   readAloudText,
@@ -29,8 +30,6 @@ export type TalkCommand =
       readonly thenRepeat?: true;
     };
 
-const TALK_MIN_RATE = 1;
-const TALK_MAX_RATE = 4;
 export const TALK_DEFAULT_RATE = 3;
 const RATE_STEP = 0.5;
 
@@ -218,7 +217,10 @@ export function talkCommand(text: string): TalkCommand | null {
 }
 
 export const clampRate = (rate: number) =>
-  Math.min(TALK_MAX_RATE, Math.max(TALK_MIN_RATE, Math.round(rate * 4) / 4));
+  Math.min(
+    TALK_SPEED.max,
+    Math.max(TALK_SPEED.min, Math.round(rate / TALK_SPEED.step) * TALK_SPEED.step),
+  );
 
 /** Whether a transcript holds any words; noise comes back empty or as punctuation. */
 export const hasWords = (text: string) => /[\p{L}\p{N}]/u.test(text);

@@ -179,6 +179,7 @@ import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as TalkVoice from "./forkTalk/TalkVoice.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -4686,6 +4687,10 @@ const layerWsRpc = (
           [WS_METHODS.projectCloneRetry]: (input) =>
             projectCloneTracker.retry(input.projectId).pipe(Effect.map((applied) => ({ applied }))),
           [WS_METHODS.subscribeProjectClones]: () => projectCloneTracker.stream,
+          [WS_METHODS.subscribeForkTalkVoice]: ({ threadId }) =>
+            Stream.unwrap(Effect.map(TalkVoice.TalkVoice, (voice) => voice.listen(threadId))),
+          [WS_METHODS.forkTalkVoiceAnswer]: (input) =>
+            Effect.flatMap(TalkVoice.TalkVoice, (voice) => voice.answer(input)),
           [WS_METHODS.sourceControlPublishRepository]: (input) =>
             sourceControlRepositories.publishRepository(input).pipe(
               // A failed push still leaves the new remote added.

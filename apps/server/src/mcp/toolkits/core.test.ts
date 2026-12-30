@@ -30,6 +30,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
@@ -43,6 +44,7 @@ import {
 } from "../../../testkit/PersistenceFixtures.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as ServerConfig from "../../config.ts";
+import * as TalkVoice from "../../forkTalk/TalkVoice.ts";
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
@@ -392,6 +394,55 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
               }),
             ],
           }),
+        ),
+      ),
+    ),
+  ),
+);
+
+it.effect("t3_talk_voice changes the voice of the Talk client on the calling thread only", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const voice = yield* TalkVoice.TalkVoice;
+    const call = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_talk_voice", arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const answering = (thread: string) =>
+      voice.listen(thread).pipe(
+        Stream.runForEach(({ requestId, change }) =>
+          voice.answer({
+            requestId,
+            settings: { speed: change.speed ?? 3, voice: change.voice ?? "M2", volume: 100 },
+          }),
+        ),
+        Effect.forkChild({ startImmediately: true }),
+      );
+    yield* answering("another-thread");
+    expect(declaredFailure(yield* call({ speed: 1 }))).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("No Talk client is connected"),
+    });
+    yield* answering(threadId);
+    expect((yield* call({ speed: 1, voice: "F3" })).structuredContent).toEqual({
+      speed: 1,
+      voice: "F3",
+      volume: 100,
+    });
+    expect((yield* call({})).structuredContent).toEqual({ speed: 3, voice: "M2", volume: 100 });
+    expect(declaredFailure(yield* call({ speed: 1, speedBy: -1 }))).toMatchObject({
+      message: "Give `speed` or `speedBy`, not both.",
+    });
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerTalkToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(McpProviderSessions.layer),
+        Layer.provide(
+          layerCoreSupport({ seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)] }),
         ),
       ),
     ),

@@ -24,6 +24,7 @@ interface Clip {
   /** Clips said together, which `skip` drops together. */
   readonly group: number;
   audio: Promise<string> | null;
+  started: boolean;
   readonly abort: AbortController;
   /** A finished recording, which needs no synthesis. */
   readonly recorded: boolean;
@@ -84,6 +85,7 @@ export class Speaker {
         text,
         group,
         audio: null,
+        started: false,
         abort: new AbortController(),
         recorded: false,
       });
@@ -99,6 +101,7 @@ export class Speaker {
       text,
       group: ++this.groups,
       audio: Promise.resolve(url),
+      started: false,
       abort: new AbortController(),
       recorded: true,
     });
@@ -153,6 +156,16 @@ export class Speaker {
     this.ports.player.setRate(rate);
   }
 
+  /** Makes what is not playing yet again, because the voice changed. */
+  revoice() {
+    for (const clip of this.queue) {
+      if (clip.started || clip.recorded || !clip.audio) continue;
+      clip.audio.then(this.ports.release, () => {});
+      clip.audio = null;
+    }
+    this.fill();
+  }
+
   private drop(matches: (clip: Clip) => boolean) {
     const playing = this.queue[0];
     const dropped = this.queue.filter(matches);
@@ -185,16 +198,29 @@ export class Speaker {
     }
   }
 
+  /** The clip's audio once it may play; `revoice` can replace it until then. */
+  private async ready(clip: Clip): Promise<string> {
+    for (;;) {
+      const audio = clip.audio!;
+      const url = await audio.catch((error: unknown) => {
+        if (clip.audio === audio) throw error;
+        return null;
+      });
+      while (this.paused && this.queue[0] === clip)
+        await new Promise<void>((resolve) => (this.resumed = resolve));
+      if (url !== null && clip.audio === audio) return url;
+    }
+  }
+
   private async run() {
     if (this.running) return;
     this.running = true;
     for (let clip = this.queue[0]; clip; clip = this.queue[0]) {
       let url: string | null = null;
       try {
-        url = await clip.audio!;
-        while (this.paused && this.queue[0] === clip)
-          await new Promise<void>((resolve) => (this.resumed = resolve));
+        url = await this.ready(clip);
         if (this.queue[0] === clip) {
+          clip.started = true;
           this.heard = [...this.heard.slice(-1), clip.text];
           await this.ports.player.play(url, this.rate);
           if (!clip.recorded) this.failing = false;
