@@ -1,5 +1,5 @@
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -30,12 +30,15 @@ import {
   synthesizeClip,
 } from "./talkAudio";
 import { TalkEngine, type TalkStatus } from "./talkEngine";
+import { useUiStateStore } from "../uiStateStore";
+import { TalkJobs } from "./talkJobs";
 import { clampRate, firstSentence, TALK_DEFAULT_RATE } from "./talkText";
 import { findTalkProject, latestTalkThread, ReplyReader, talkMessage } from "./talkThread";
 import { readyVoice, RECORDED } from "./talkVoice";
 
 const RATE_KEY = "t3code:fork-talk:rate";
 const ACTIVE_KEY = "t3code:fork-talk:active";
+const JOBS_KEY = "t3code:fork-talk:jobs";
 const LOCK = "t3-fork-talk";
 /** An app update or reload in the middle of a conversation picks it up again. */
 const RESUME_WITHIN_MS = 15 * 60_000;
@@ -147,6 +150,14 @@ class TalkSession {
   private sending: Promise<unknown> = Promise.resolve();
   private awaiting: MessageId | null = null;
   private failedRun: string | null | undefined;
+  private readonly jobs = new TalkJobs({
+    load: () => localStorage.getItem(JOBS_KEY),
+    save: (jobs) => localStorage.setItem(JOBS_KEY, jobs),
+    find: readThreadShell,
+    now: Date.now,
+  });
+  /** The job list this conversation's agent has, so it is only sent again when it changed. */
+  private briefed = "";
   private lastHold = 0;
 
   async start() {
@@ -179,6 +190,14 @@ class TalkSession {
           (own) => own.id === thread.id && own.environmentId === thread.environmentId,
         ),
       announce: (notice) => engine.announce(notice),
+      missed: (thread, ref) =>
+        this.jobs.missed(
+          thread,
+          ref,
+          useUiStateStore.getState().threadLastVisitedAtById[scopedThreadKey(ref)],
+        ),
+      toldResult: (ref, runId, said) => this.jobs.toldResult(ref, runId, said),
+      toldRequest: (ref, requestId) => this.jobs.toldRequest(ref, requestId),
       decide: async (ref, requestId, approved) => {
         const result = await runAtomCommand(appAtomRegistry, threadEnvironment.respondToApproval, {
           environmentId: ref.environmentId,
@@ -300,7 +319,7 @@ class TalkSession {
       transcribe: async (audio, signal) => localSpeech(connection()).transcribe(audio, signal),
       tone: (tone) => this.tone(tone),
       send: (text, notes) => {
-        const sent = this.sending.then(() => this.send(talkMessage(text, notes)));
+        const sent = this.sending.then(() => this.send(text, notes));
         this.sending = sent.catch(() => undefined);
         return sent;
       },
@@ -309,6 +328,7 @@ class TalkSession {
         this.fresh = true;
         this.follow(null, false);
       },
+      jobs: () => this.jobs.spoken(),
       dropReplies: () => this.replies.drop(),
       saveRate: (rate) => localStorage.setItem(RATE_KEY, String(rate)),
       dictating: isForkDictating,
@@ -383,6 +403,7 @@ class TalkSession {
     this.unfollow();
     this.unfollow = () => {};
     this.thread = ref;
+    this.briefed = "";
     this.awaiting = null;
     this.failedRun = fresh ? null : undefined;
     this.replies = new ReplyReader(fresh);
@@ -400,6 +421,7 @@ class TalkSession {
   private update({ visibleTurnItems, runs }: OrchestrationV2ThreadProjection) {
     const { engine } = this;
     if (!engine) return;
+    if (this.thread) this.jobs.track(visibleTurnItems, this.thread.environmentId);
     for (const { id, text } of this.replies.read(visibleTurnItems)) engine.reply(text, id);
     const running = runs.some((run) => run.completedAt === null);
     const answered = runs.some(
@@ -417,7 +439,7 @@ class TalkSession {
     this.failedRun = failed;
   }
 
-  private async send(text: string) {
+  private async send(words: string, notes: ReadonlyArray<string>) {
     // Archiving or deleting the thread by hand ends that conversation.
     const shell = this.thread && readThreadShell(this.thread);
     const gone = shell ? shell.archivedAt !== null : this.thread !== this.opened;
@@ -426,6 +448,8 @@ class TalkSession {
     const project = findTalkProject(readProjects());
     if (!project) throw new Error('No project is titled "Talk".');
     const createdAt = new Date().toISOString();
+    const jobs = this.jobs.brief();
+    const text = talkMessage(words, notes, jobs === this.briefed ? "" : jobs);
     const message = { messageId: newMessageId(), role: "user" as const, text, attachments: [] };
     const ref = this.thread ?? scopeThreadRef(project.environmentId, newThreadId());
     const modelSelection = project.defaultModelSelection ?? DEFAULT_MODEL;
@@ -470,6 +494,7 @@ class TalkSession {
       throw squashAtomCommandFailure(result);
     }
     this.fresh = false;
+    this.briefed = jobs;
   }
 
   private async cancelTurn() {

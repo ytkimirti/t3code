@@ -21,11 +21,16 @@ export type TalkStatus =
 export type TalkTone = "listen" | "sent" | "working" | "sleep" | "error";
 
 export interface TalkNotice {
+  readonly title: string;
   readonly text: string;
   /** What to tell the agent with the user's next words, so "tell it yes" has a target. */
   readonly note: string;
   /** Set when a permission is waiting. Agents may not grant one, so the user's word does. */
   readonly decide?: (approved: boolean) => Promise<void>;
+  /** A question or permission: false once it was answered elsewhere. */
+  readonly waiting?: () => boolean;
+  /** The user is hearing it now. */
+  readonly onSaid?: () => void;
 }
 
 export interface TalkPorts {
@@ -37,6 +42,8 @@ export interface TalkPorts {
   /** Stops the running turn. */
   readonly cancelTurn: () => Promise<void>;
   readonly newConversation: () => void;
+  /** How the user's jobs stand, or null when there are none. */
+  readonly jobs: () => string | null;
   /** The user cut the reply off: the rest of it is stale. */
   readonly dropReplies: () => void;
   readonly saveRate: (rate: number) => void;
@@ -61,8 +68,14 @@ const MAX_SEGMENT_MS = 5 * 60_000;
 /** Asleep, only something as short as "wake up" is worth transcribing. */
 const WAKE_MAX_MS = 4_000;
 const NOTICE_QUIET_MS = 1_000;
+/** News from another thread lets the answer to what the user just said come first. */
+const ANSWER_FIRST_MS = 8_000;
+/** After a question, what the user says next must be able to mean only that question. */
+const QUESTION_MS = 10_000;
 const WORKING_TONE_MS = 10_000;
-const MAX_NOTES = 10;
+const MAX_NOTES = 20;
+/** More results than this at once are summed up. */
+const MAX_SEPARATE = 3;
 
 interface Draft {
   /** `voicedMs` when it was taken; more speech since makes it stale. */
@@ -85,8 +98,11 @@ export class TalkEngine {
   private notices: TalkNotice[] = [];
   private notes: string[] = [];
   private unsent = "";
-  /** The permission asked for last, until it is answered. */
-  private approval: TalkNotice["decide"];
+  /** Permissions read out and not answered yet. The user's word goes to the last one. */
+  private approvals: TalkNotice[] = [];
+  /** Quiet still to pass before news from other threads: for an answer, and after a question. */
+  private answerMs = 0;
+  private questionMs = 0;
   asleep = false;
   /** The user's last words, for the screen. */
   heard = "";
@@ -107,12 +123,16 @@ export class TalkEngine {
     if (this.working === working) return;
     this.working = working;
     this.workingMs = 0;
+    if (!working) this.answerMs = 0;
     this.ports.onChange();
   }
 
   /** Speaks the next piece of a message in the conversation. */
   reply(text: string, messageId: string) {
-    if (!this.asleep) this.ports.speaker.say(text, { part: messageId });
+    if (this.asleep) return;
+    this.questionMs = /\?["'”’)*_]*\s*$/.test(text) ? QUESTION_MS : 0;
+    if (this.working) this.answerMs = ANSWER_FIRST_MS;
+    this.ports.speaker.say(text, { part: messageId });
   }
 
   /** Something from outside the conversation, said when nobody is talking. */
@@ -232,6 +252,8 @@ export class TalkEngine {
   private submit(text: string) {
     this.endInterruption();
     this.heard = text;
+    this.answerMs = ANSWER_FIRST_MS;
+    this.questionMs = 0;
     this.ports.tone("sent");
     const notes = this.notes;
     this.notes = [];
@@ -269,7 +291,12 @@ export class TalkEngine {
     if (command.type === "repeat" && !speaker.canRepeat) return false;
     if (command.type === "skip" && !speaking) return false;
     if (command.type === "retry" && !this.unsent) return false;
-    if ((command.type === "approve" || command.type === "deny") && !this.approval) return false;
+    if (command.type === "approve" || command.type === "deny") {
+      this.approvals = this.approvals.filter((notice) => notice.waiting?.() !== false);
+      if (this.approvals.length === 0) return false;
+    }
+    const jobs = command.type === "status" ? this.ports.jobs() : null;
+    if (command.type === "status" && jobs === null) return false;
     if (command.type === "skip") {
       speaker.skip();
       this.dismiss();
@@ -306,6 +333,9 @@ export class TalkEngine {
       case "deny":
         this.answerApproval(command.type === "approve");
         break;
+      case "status":
+        speaker.say(jobs!);
+        break;
       case "sleep":
         this.asleep = true;
         this.ports.tone("sleep");
@@ -327,12 +357,18 @@ export class TalkEngine {
   }
 
   private answerApproval(approved: boolean) {
-    const decide = this.approval;
-    this.approval = undefined;
-    decide?.(approved).then(
-      () => this.ports.speaker.say(approved ? "Approved." : "Denied.", { repeatable: false }),
+    const notice = this.approvals.pop()!;
+    notice.decide!(approved).then(
+      () => {
+        this.ports.speaker.say(`${approved ? "Approved" : "Denied"}: ${notice.title}.`, {
+          repeatable: false,
+        });
+        // One read out earlier was talked over by this one, so it is asked again.
+        this.questionMs = 0;
+        this.notices.unshift(...this.approvals.splice(0));
+      },
       (error: unknown) => {
-        this.approval ??= decide;
+        this.approvals.push(notice);
         this.fail("That answer did not go through.", error);
       },
     );
@@ -361,26 +397,17 @@ export class TalkEngine {
       this.workingMs = 0;
       return;
     }
+    this.answerMs = Math.max(0, this.answerMs - ms);
+    this.questionMs = Math.max(0, this.questionMs - ms);
     // Without a voice they wait, or a permission would be asked for in silence.
     if (
       this.notices.length > 0 &&
+      this.answerMs === 0 &&
+      this.questionMs === 0 &&
       !this.ports.speaker.off &&
       this.tracker.quietMs >= NOTICE_QUIET_MS
     ) {
-      const [notice, ...rest] = this.notices.splice(
-        0,
-        this.notices.length > 4 ? this.notices.length : 1,
-      );
-      // After a long sleep, one summary beats minutes of catching up.
-      const text = rest.length
-        ? `${rest.length + 1} updates. ${[notice!, ...rest].map((next) => firstLine(next.text)).join(" ")}`
-        : notice!.text;
-      this.notes = [...this.notes, notice!.note, ...rest.map((next) => next.note)].slice(
-        -MAX_NOTES,
-      );
-      // In a summary nobody could tell which permission "approve" means.
-      if (rest.length === 0) this.approval = notice!.decide ?? this.approval;
-      this.ports.speaker.say(text);
+      this.tellNews();
       return;
     }
     if (!this.working) return;
@@ -388,6 +415,26 @@ export class TalkEngine {
     if (this.workingMs < WORKING_TONE_MS) return;
     this.workingMs = 0;
     this.ports.tone("working");
+  }
+
+  /** Says what is next: many results in one summary, a question or permission always by itself. */
+  private tellNews() {
+    this.notices = this.notices.filter((notice) => notice.waiting?.() !== false);
+    const results = this.notices.filter((notice) => notice.waiting === undefined);
+    const told = results.length > MAX_SEPARATE ? results : this.notices.slice(0, 1);
+    this.notices = this.notices.filter((notice) => !told.includes(notice));
+    const [notice] = told;
+    if (!notice) return;
+    // After a long absence, one summary beats minutes of catching up.
+    const text =
+      told.length === 1
+        ? notice.text
+        : `${told.length} updates. ${told.map((next) => firstLine(next.text)).join(" ")}`;
+    this.notes = [...this.notes, ...told.map((next) => next.note)].slice(-MAX_NOTES);
+    if (notice.decide) this.approvals.push(notice);
+    if (notice.waiting) this.questionMs = QUESTION_MS;
+    this.ports.speaker.say(text);
+    for (const next of told) next.onSaid?.();
   }
 
   /** Ends the conversation: silence at once, and transcripts on their way are dropped. */

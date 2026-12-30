@@ -76,8 +76,14 @@ export class ReplyReader {
   }
 }
 
-/** The user's words, then what they heard meanwhile, so "tell it yes" has a target. */
-export function talkMessage(text: string, notes: ReadonlyArray<string>) {
-  if (notes.length === 0) return text;
-  return `${text}\n\n[Read out to me since my last message:\n${notes.map((note) => `- ${note}`).join("\n")}]`;
+/**
+ * The user's words, then what they heard meanwhile, so "tell it yes" has a target, then the jobs
+ * they have going.
+ */
+export function talkMessage(text: string, notes: ReadonlyArray<string>, jobs = "") {
+  const heard =
+    notes.length === 0
+      ? ""
+      : `[Read out to me since my last message:\n${notes.map((note) => `- ${note}`).join("\n")}]`;
+  return [text, heard, jobs].filter(Boolean).join("\n\n");
 }

@@ -18,6 +18,7 @@ export type TalkCommand =
         | "sleep"
         | "wake"
         | "new"
+        | "status"
         | "end";
     }
   | { readonly type: "rate"; readonly change?: number; readonly to?: number };
@@ -81,6 +82,20 @@ const COMMANDS: ReadonlyArray<readonly [TalkCommand, ReadonlyArray<string>]> = [
       "start new conversation",
       "new chat",
       "start over",
+    ],
+  ],
+  [
+    { type: "status" },
+    [
+      "status",
+      "status update",
+      "whats the status",
+      "whats running",
+      "what is running",
+      "whats still running",
+      "what is still running",
+      "what are you working on",
+      "where are we",
     ],
   ],
   [

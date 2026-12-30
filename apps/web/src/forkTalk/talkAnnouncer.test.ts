@@ -67,6 +67,7 @@ describe("talkNotice", () => {
   it("says the result's first sentence and names the thread for the agent", () => {
     const done = talkNotice("Fix login", ref, "completed", "**Login works.** Details follow.");
     expect(done).toEqual({
+      title: "Fix login",
       text: "Fix login is done.\nLogin works.",
       note: '"Fix login" (thread t1, environment dev) is done: Login works.',
     });

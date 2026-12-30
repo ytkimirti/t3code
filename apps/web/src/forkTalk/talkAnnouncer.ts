@@ -93,6 +93,7 @@ export function talkNotice(
   const said = firstSentence(detail ?? "", asks ? 400 : 240);
   const forAgent = asks ? (detail ?? "").slice(0, 600) : said;
   return {
+    title,
     text: `${title} ${state}.\n${said}`,
     note: `"${title}" (thread ${ref.threadId}, environment ${ref.environmentId}) ${state}${forAgent ? `: ${forAgent}` : ""}`,
   };
@@ -105,6 +106,10 @@ export function startTalkAnnouncer(
     /** The conversation speaks for itself; only a question its agent asked is announced. */
     readonly isTalkThread: (thread: SidebarThreadSummary) => boolean;
     readonly announce: (notice: TalkNotice) => void;
+    /** What a job from the conversation came to before anyone was listening. */
+    readonly missed: (thread: SidebarThreadSummary, ref: ScopedThreadRef) => TalkThreadEvent | null;
+    readonly toldResult: (ref: ScopedThreadRef, runId: RunId | null, said: string) => void;
+    readonly toldRequest: (ref: ScopedThreadRef, requestId: string | null) => void;
     /** Answers a permission request with the user's own word. */
     readonly decide: (
       ref: ScopedThreadRef,
@@ -149,10 +154,15 @@ export function startTalkAnnouncer(
       whenLoaded(
         environmentThreadDetails.stateAtom(ref),
         ({ data }) => finalMessage(Option.getOrNull(data), runId),
-        (text) => input.announce(talkNotice(thread.title, ref, event, text)),
+        (text) =>
+          input.announce({
+            ...talkNotice(thread.title, ref, event, text),
+            onSaid: () => input.toldResult(ref, runId, firstSentence(text ?? "")),
+          }),
       );
       return;
     }
+    const { requestId } = resolveBackgroundThreadRequest(thread);
     whenLoaded(
       environmentThreadDetails.pendingRequestsAtom(ref),
       (requests) =>
@@ -160,7 +170,14 @@ export function startTalkAnnouncer(
           ? requests
           : null,
       (requests) => {
-        const notice = talkNotice(thread.title, ref, event, requestText(requests, event));
+        const notice: TalkNotice = {
+          ...talkNotice(thread.title, ref, event, requestText(requests, event)),
+          waiting: () => {
+            const now = registry.get(environmentThreadShells.threadShellAtom(ref));
+            return now !== null && resolveBackgroundThreadRequest(now).requestId === requestId;
+          },
+          onSaid: () => input.toldRequest(ref, requestId),
+        };
         const approval = event === "approval" ? requests?.approvals.at(-1) : undefined;
         input.announce(
           approval === undefined
@@ -183,16 +200,19 @@ export function startTalkAnnouncer(
       if (!live.has(thread.environmentId)) continue;
       const ref = scopeThreadRef(thread.environmentId, thread.id);
       const key = scopedThreadKey(ref);
-      const { memory, event } = talkThreadEvent(memories.get(key) ?? new Map(), {
+      const known = memories.get(key);
+      const snoozed = effectiveSnoozed(thread, { now });
+      const { memory, event: happened } = talkThreadEvent(known ?? new Map(), {
         key,
         title: thread.title,
         ...resolveBackgroundThreadRequest(thread),
         runId: thread.latestRun?.runId ?? null,
         runStatus: resolveBackgroundThreadRunStatus(thread),
         activeRunId: thread.runtime?.activeRunId ?? null,
-        snoozed: effectiveSnoozed(thread, { now }),
+        snoozed,
       });
       memories.set(key, memory);
+      const event = known || snoozed ? happened : input.missed(thread, ref);
       // A delegated task reports to the thread that gave it, which then speaks for both.
       if (event === null || underParent.has(key)) continue;
       if (event === "approval" || event === "input" || !input.isTalkThread(thread))
