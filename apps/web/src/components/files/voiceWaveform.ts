@@ -39,6 +39,8 @@ export function useVoiceSource(
   duration: number | null | undefined,
   file: File | null | undefined,
   src: string | undefined,
+  /** The recording from the media cache; it finishes downloading after an unmount. */
+  loadKept?: () => Promise<Blob | null>,
 ) {
   const cached = peaks.get(name);
   const [preview, setPreview] = useState<{
@@ -56,14 +58,15 @@ export function useVoiceSource(
     if (duration == null || !source || stream) return;
     const controller = new AbortController();
     let url: string | undefined;
+    async function read(input: string): Promise<Blob> {
+      const kept = await loadKept?.();
+      if (kept) return kept;
+      const response = await fetch(input, { signal: controller.signal });
+      if (!response.ok) throw new Error("Audio unavailable");
+      return response.blob();
+    }
     async function load(input: File | string) {
-      const blob =
-        typeof input === "string"
-          ? await fetch(input, { signal: controller.signal }).then((response) => {
-              if (!response.ok) throw new Error("Audio unavailable");
-              return response.blob();
-            })
-          : input;
+      const blob = typeof input === "string" ? await read(input) : input;
       const values = compressed ? [] : (cached ?? recordingPeaks(await blob.arrayBuffer()));
       if (controller.signal.aborted) return;
       url = URL.createObjectURL(blob);
@@ -77,7 +80,7 @@ export function useVoiceSource(
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [cached, compressed, duration, source, stream]);
+  }, [cached, compressed, duration, loadKept, source, stream]);
 
   if (preview && preview.source === source) return preview;
   return { url: duration == null || stream ? src : undefined, peaks: cached };

@@ -31,7 +31,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
-import { memo, use, useState, type ReactNode } from "react";
+import { memo, use, useState, type ComponentProps, type ReactNode } from "react";
 import {
   createMessageAttachmentPreviewProjector,
   selectMessageImageResources,
@@ -60,6 +60,7 @@ import { Button } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
+import { finishDetachedImage, useCachedMedia } from "../../assets/mediaCache";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import {
@@ -120,13 +121,51 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 const MEDIA_EDGE_CLASS_NAME =
   "relative after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-black/9 dark:after:ring-white/12";
 
+function MessageAttachmentImage({
+  attachmentId,
+  src,
+  ref,
+  onLoad,
+  ...props
+}: Omit<ComponentProps<typeof AttachmentImage>, "src" | "ref"> & {
+  readonly attachmentId: string;
+  readonly src: string;
+  readonly ref?: (image: HTMLImageElement | null) => void;
+}) {
+  const { activeThreadEnvironmentId } = use(TimelineRowCtx);
+  const media = useCachedMedia(
+    activeThreadEnvironmentId,
+    { _tag: "attachment", attachmentId },
+    src,
+  );
+  return (
+    <AttachmentImage
+      {...props}
+      ref={(image) => {
+        ref?.(image);
+        if (!image) return;
+        // Cached images are complete before `onLoad` can fire.
+        if (image.complete && image.naturalWidth > 0) void media.load();
+        return finishDetachedImage(image, () => void media.load());
+      }}
+      src={media.src ?? src}
+      onLoad={(event) => {
+        void media.load();
+        onLoad?.(event);
+      }}
+    />
+  );
+}
+
 // Attachments carry no dimensions, so the frame keeps its 192px reservation until the image
 // loads. Most screenshots fill that height; only a short image that loads on screen shrinks it.
 function LoneMessageImage({
+  attachmentId,
   name,
   mimeType,
   src,
 }: {
+  readonly attachmentId: string;
   readonly name: string;
   readonly mimeType: string;
   readonly src: string;
@@ -139,7 +178,8 @@ function LoneMessageImage({
   };
   const frame = natural ? loneImageFrameSize(natural) : null;
   return (
-    <AttachmentImage
+    <MessageAttachmentImage
+      attachmentId={attachmentId}
       ref={measure}
       name={name}
       mimeType={mimeType}
@@ -338,6 +378,12 @@ function UserVideoAttachment({
   const refreshAssetUrl = useAssetUrlRefresh(ctx.activeThreadEnvironmentId, resource);
   const src = assetUrl._tag === "Success" ? assetUrl.url : (file.previewUrl ?? null);
 
+  const media = useCachedMedia(
+    environmentId,
+    assetUrl._tag === "Failure" ? null : resource,
+    assetUrl._tag === "Success" ? assetUrl.url : null,
+  );
+
   if (asset === null && src === null) {
     return (
       <div
@@ -355,7 +401,8 @@ function UserVideoAttachment({
 
   const player = (
     <MediaVideoPlayer
-      src={src}
+      src={media.src ?? src}
+      onLoaded={media.load}
       sourceFailed={
         file.previewUrl === undefined && resource !== null && assetUrl._tag === "Failure"
       }
@@ -1031,12 +1078,14 @@ function UserTimelineRow({
                 {/* Isolate the thumbnail raster from nearby activity repaints in Chromium. */}
                 {loneImage && image.source?.kind !== "snap-shot" ? (
                   <LoneMessageImage
+                    attachmentId={image.id}
                     name={image.name}
                     mimeType={image.mimeType}
                     src={image.previewUrl}
                   />
                 ) : (
-                  <AttachmentImage
+                  <MessageAttachmentImage
+                    attachmentId={image.id}
                     name={image.name}
                     mimeType={image.mimeType}
                     src={image.previewUrl}

@@ -27,6 +27,7 @@ interface MediaVideoPlayerProps {
   readonly style?: CSSProperties | undefined;
   readonly copyMarkdown?: string | undefined;
   readonly onRetry?: (() => Promise<unknown>) | undefined;
+  readonly onLoaded?: (() => unknown) | undefined;
   readonly actionsSource?: MediaActionSource | undefined;
 }
 
@@ -46,6 +47,7 @@ export function MediaVideoPlayer({
   style,
   copyMarkdown,
   onRetry,
+  onLoaded,
   actionsSource,
 }: MediaVideoPlayerProps) {
   const gt = useGT();
@@ -185,6 +187,7 @@ export function MediaVideoPlayer({
           style={style}
           onLoadedMetadata={(event) => {
             prepareVideoFirstFrame(event.currentTarget);
+            onLoaded?.();
             if (sourceRevision !== null) setPlaybackSource({ src, revision: sourceRevision });
           }}
           onPlay={() => {

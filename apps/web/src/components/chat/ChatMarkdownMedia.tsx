@@ -30,12 +30,12 @@ import {
   useAssetUrlState,
   useShownImageAssetUrlState,
 } from "../../assets/assetUrls";
+import { finishDetachedImage, useCachedMedia } from "../../assets/mediaCache";
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { DRIVE_COLON } from "@t3tools/shared/markdownClipboard";
 import { rightPanelHostRef, useRightPanelStore } from "../../rightPanelStore";
 import { readProject, readThreadShell } from "../../state/entities";
-import { cancelDetachedImage } from "../media/cancelDetachedImage";
 import { MediaActions, type MediaActionSource } from "../media/MediaActions";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -237,6 +237,8 @@ const CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME = cn(
  */
 export function ChatMarkdownImage(props: {
   readonly src: string | null;
+  /** Also called for an image that finishes after leaving the page. */
+  readonly onLoaded?: (() => unknown) | undefined;
   readonly sourceFailed?: boolean | undefined;
   readonly unavailableDetail?: string | undefined;
   readonly alt: string;
@@ -255,7 +257,10 @@ export function ChatMarkdownImage(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  // A kept copy needs no loading frame.
+  const [loadedSrc, setLoadedSrc] = useState(() =>
+    props.src?.startsWith("blob:") ? props.src : null,
+  );
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = props.src ?? loadedSrc;
   const failed = props.sourceFailed === true || (src !== null && failedSrc === src);
@@ -263,19 +268,24 @@ export function ChatMarkdownImage(props: {
   // Cached images are complete before `onLoad` can fire.
   const markLoadedIfComplete = (image: HTMLImageElement | null) => {
     if (!image) return;
-    if (image.complete && image.naturalWidth > 0) setLoadedSrc(image.currentSrc || image.src);
+    if (image.complete && image.naturalWidth > 0) {
+      setLoadedSrc(image.currentSrc || image.src);
+      props.onLoaded?.();
+    }
     markdownImageItems.set(image, {
-      src,
+      // The gallery can outlive this image, and with it a kept copy.
+      src: props.actionsSource.src ?? src,
       name: props.alt.trim() || "image",
       actionsSource: props.actionsSource,
       ...(props.originalUrl ? { originalUrl: props.originalUrl } : {}),
     });
-    return cancelDetachedImage(image);
+    return finishDetachedImage(image, () => props.onLoaded?.());
   };
   const imageEvents = (loadingSrc: string) => ({
     onLoad: () => {
       setLoadedSrc(loadingSrc);
       setFailedSrc(null);
+      props.onLoaded?.();
     },
     onError: () => {
       setFailedSrc(loadingSrc);
@@ -371,6 +381,7 @@ export function ChatMarkdownVideo(props: {
   readonly mediaIdentity?: string | undefined;
   readonly actionsSource?: MediaActionSource | undefined;
   readonly onRetry?: (() => Promise<unknown>) | undefined;
+  readonly onLoaded?: (() => unknown) | undefined;
 }) {
   return (
     <MediaVideoPlayer
@@ -392,6 +403,7 @@ export function ChatMarkdownVideo(props: {
         CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME,
       )}
       onRetry={props.onRetry}
+      onLoaded={props.onLoaded}
       actionsSource={props.actionsSource}
     />
   );
@@ -533,6 +545,12 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   const assetUrl = props.kind === "video" ? liveAssetUrl : shownAssetUrl;
   const refreshAssetUrl = useAssetUrlRefresh(props.environmentId, resource);
   const fallbackSrc = assetUrl._tag === "Failure" ? props.fallbackSrc : undefined;
+  const media = useCachedMedia(
+    props.environmentId,
+    props.pending || assetUrl._tag === "Failure" ? null : resource,
+    assetUrl._tag === "Success" ? assetUrl.url : null,
+    assetUrl._tag === "Success" ? assetUrl.fileRevision : undefined,
+  );
   const missingFileAccess =
     assetUrl._tag === "Failure" &&
     assetUrl.reason === "missing-file-access" &&
@@ -546,6 +564,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       : fallbackSrc === undefined
         ? null
         : fallbackSrc + (props.srcFragment ?? "");
+  const shownSrc = media.src === null ? src : media.src + (props.srcFragment ?? "");
   const knownSize =
     (assetUrl._tag === "Success" ? assetUrl.imageDimensions : undefined) ?? props.knownSize;
   const maxHeightRem = props.maxHeightRem ?? 30;
@@ -574,7 +593,8 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   if (props.kind === "video") {
     return (
       <ChatMarkdownVideo
-        src={src}
+        src={shownSrc}
+        onLoaded={media.load}
         sourceFailed={unavailable}
         unavailableDetail={unavailableDetail}
         alt={props.alt}
@@ -592,7 +612,8 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   return (
     <ChatMarkdownImage
       key={JSON.stringify([props.environmentId, props.resource, props.srcFragment])}
-      src={src}
+      src={shownSrc}
+      onLoaded={media.load}
       sourceFailed={unavailable}
       unavailableDetail={unavailableDetail}
       alt={props.alt}

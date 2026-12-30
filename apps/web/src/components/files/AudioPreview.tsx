@@ -40,6 +40,7 @@ type AudioPreviewProps = {
   readonly failed?: boolean;
   readonly onOpen?: (() => void) | undefined;
   readonly onRetry?: () => void;
+  readonly onPlay?: (() => unknown) | undefined;
 };
 
 export function AudioPreview(props: AudioPreviewProps) {
@@ -190,6 +191,7 @@ function AudioChip(props: AudioPreviewProps) {
         onPlay={(event) => {
           pauseOtherAudio(event.currentTarget);
           setPlayingSrc(src);
+          props.onPlay?.();
         }}
         onPause={() => setPlayingSrc(null)}
         onEnded={() => setPlayingSrc(null)}
