@@ -1,4 +1,6 @@
+import { ProjectId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -11,6 +13,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
+import { readTalk } from "../forkTalk/talkSession";
 
 // The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -80,4 +83,57 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
   input.focus();
   await userEvent.keyboard("{Meta>}1{/Meta}");
   expect(app.router.history.location.pathname).toBe(path(second.id));
+});
+
+it("hides Talk, shows when it waits, and turns it on and off in place", async () => {
+  const project = { id: ProjectId.make("project-talk"), title: "Talk" };
+  // An open request also keeps these old threads out of the settled shelf.
+  const request = {
+    id: RuntimeRequestId.make("ask"),
+    kind: "user_input" as const,
+    createdAt: DateTime.nowUnsafe(),
+  };
+  const work = threadWithHistory("work", 1);
+  const talk = {
+    ...threadWithHistory("spoken", 1),
+    projectId: project.id,
+    pendingRuntimeRequest: request,
+  };
+  const job = {
+    ...threadWithHistory("job", 1),
+    pendingRuntimeRequest: request,
+    delegatedFrom: { environmentId: ENVIRONMENT_ID, threadId: talk.id, title: talk.title },
+  };
+  using _environment = installFakeEnvironment([work, talk, job], { extraProjects: [project] });
+  // Talk stays at "starting" until the microphone answers.
+  using _microphone = vi
+    .spyOn(navigator.mediaDevices, "getUserMedia")
+    .mockReturnValue(new Promise(() => {}));
+  await page.viewport(1400, 900);
+  const path = `/${ENVIRONMENT_ID}/${work.id}`;
+  await using app = await openApp(path);
+
+  await expect.element(page.getByText(job.title).first()).toBeVisible();
+  expect(page.getByText(talk.title).query()).toBeNull();
+
+  const button = page.getByRole("button", { name: "Talk: Talk needs your answer" });
+  await expect.element(button).toHaveAttribute("aria-pressed", "false");
+  await button.click();
+  await expect.element(button).toHaveAttribute("aria-pressed", "true");
+  await button.click();
+  await expect.element(button).toHaveAttribute("aria-pressed", "false");
+
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("{Control>}{Shift>} {/Shift}{/Control}");
+  await vi.waitFor(() => expect(readTalk().status).toBe("starting"));
+  await userEvent.keyboard("{Control>}{Shift>} {/Shift}{/Control}");
+  await vi.waitFor(() => expect(readTalk().status).toBe("off"));
+  expect(app.router.history.location.pathname).toBe(path);
+
+  const waiting = page.getByRole("button", { name: "Talk needs your answer", exact: true });
+  await waiting.click();
+  await vi.waitFor(() =>
+    expect(app.router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${talk.id}`),
+  );
+  await expect.element(waiting).not.toBeInTheDocument();
 });

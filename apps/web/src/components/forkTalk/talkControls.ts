@@ -1,14 +1,15 @@
 import { useNavigate } from "@tanstack/react-router";
 
-import { readTalkThread, startTalk } from "../../forkTalk/talkSession";
+import { readTalkThread } from "../../forkTalk/talkSession";
+import { useWaitingTalkThread } from "../../forkTalk/talkSidebar";
 import { buildThreadRouteParams } from "../../threadRoutes";
 
-/** Turns Talk on, if it is off, and shows its conversation. */
-export function useOpenTalk() {
+/** Shows Talk's conversation, first the one that waits for an answer. */
+export function useShowTalkThread() {
   const navigate = useNavigate();
+  const waiting = useWaitingTalkThread();
   return () => {
-    startTalk();
-    const thread = readTalkThread();
+    const thread = waiting ?? readTalkThread();
     if (!thread) return;
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(thread) });
   };

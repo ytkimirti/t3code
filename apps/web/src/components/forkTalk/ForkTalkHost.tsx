@@ -1,22 +1,24 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { AudioLinesIcon, MicIcon, MicOffIcon, XIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 
 import {
   resumeTalk,
   stopTalk,
   type TalkView,
+  toggleTalk,
   toggleTalkSleep,
   useTalk,
 } from "../../forkTalk/talkSession";
+import { useWaitingTalkThread } from "../../forkTalk/talkSidebar";
 import { cn } from "~/lib/utils";
 import { buildThreadRouteParams, isThreadRoutePathname } from "../../threadRoutes";
 import { VOICE_LEVEL_PILL_SURFACE } from "../chat/VoiceInputPill";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
-import { isTalkToggle, useOpenTalk } from "./useOpenTalk";
+import { isTalkToggle, useShowTalkThread } from "./talkControls";
 
 function useStatusText({ status, downloading, problem }: TalkView): string {
   const gt = useGT();
@@ -43,7 +45,8 @@ function useStatusText({ status, downloading, problem }: TalkView): string {
 export function ForkTalkHost() {
   const gt = useGT();
   const talk = useTalk();
-  const openTalk = useOpenTalk();
+  const waiting = useWaitingTalkThread();
+  const showTalk = useShowTalkThread();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const on = talk.status !== "off";
@@ -51,14 +54,13 @@ export function ForkTalkHost() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resumes the conversation an app reload cut off
   useEffect(resumeTalk, []);
 
-  const toggle = useEffectEvent(() => (on ? stopTalk() : openTalk()));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener for the Talk shortcut
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isTalkToggle(event)) return;
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) toggle();
+      if (!event.repeat) toggleTalk();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -69,8 +71,8 @@ export function ForkTalkHost() {
   const showThread = useEffectEvent((thread: TalkView["thread"]) => {
     const previous = shown.current;
     if (thread) shown.current = thread;
-    if (!thread || previous === thread || !talk.opened) return;
-    if (!previous || isThreadRoutePathname(pathname, previous))
+    if (!thread || !previous || previous === thread || !talk.opened) return;
+    if (isThreadRoutePathname(pathname, previous))
       void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(thread) });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the thread the voice session opens outside React
@@ -92,8 +94,44 @@ export function ForkTalkHost() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the voice session fails outside React
   useEffect(() => reportProblem(talk.problem), [talk.problem]);
 
-  if (!on) return null;
-  return <ForkTalkPill talk={talk} onOpen={openTalk} onSleep={toggleTalkSleep} onEnd={stopTalk} />;
+  if (on)
+    return (
+      <ForkTalkPill talk={talk} onOpen={showTalk} onSleep={toggleTalkSleep} onEnd={stopTalk} />
+    );
+  if (!waiting || isThreadRoutePathname(pathname, waiting)) return null;
+  return <ForkTalkWaitingPill onOpen={showTalk} />;
+}
+
+/** The sidebar hides Talk, so with Talk off this is what shows that it waits for the user. */
+function ForkTalkWaitingPill({ onOpen }: { onOpen: () => void }) {
+  const gt = useGT();
+  const text = gt`Talk needs your answer`;
+  return (
+    <TalkPillFrame>
+      <span role="status" className="sr-only">
+        {text}
+      </span>
+      <Button className="min-w-0 shrink" onClick={onOpen} size="sm-pill" variant="ghost">
+        <AudioLinesIcon aria-hidden className="text-warning" />
+        <span className="truncate">{text}</span>
+      </Button>
+    </TalkPillFrame>
+  );
+}
+
+function TalkPillFrame({ children }: { children: ReactNode }) {
+  return (
+    <div className="pointer-events-none fixed inset-x-0 top-3 z-100 flex justify-center px-4">
+      <div
+        className={cn(
+          VOICE_LEVEL_PILL_SURFACE,
+          "pointer-events-auto flex max-w-full items-center gap-0.5 rounded-full p-0.5 [-webkit-app-region:no-drag]",
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export function ForkTalkPill({
@@ -113,59 +151,52 @@ export function ForkTalkPill({
   const sleepLabel = asleep ? gt`Wake up` : gt`Stop listening for now`;
   const endLabel = gt`End conversation`;
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-3 z-100 flex justify-center px-4">
-      <div
-        className={cn(
-          VOICE_LEVEL_PILL_SURFACE,
-          "pointer-events-auto flex max-w-full items-center gap-0.5 rounded-full p-0.5 [-webkit-app-region:no-drag]",
-        )}
+    <TalkPillFrame>
+      <span role="status" className="sr-only">
+        {text}
+      </span>
+      <Button
+        className="min-w-0 shrink"
+        onClick={onOpen}
+        size="sm-pill"
+        title={talk.heard || undefined}
+        variant="ghost"
       >
-        <span role="status" className="sr-only">
-          {text}
-        </span>
-        <Button
-          className="min-w-0 shrink"
-          onClick={onOpen}
-          size="sm-pill"
-          title={talk.heard || undefined}
-          variant="ghost"
-        >
-          <AudioLinesIcon
-            aria-hidden
-            className={cn(
-              talk.status === "hearing" && "text-primary",
-              (talk.status === "working" || talk.status === "speaking") &&
-                "motion-safe:animate-pulse",
-              asleep && "opacity-50",
-            )}
+        <AudioLinesIcon
+          aria-hidden
+          className={cn(
+            talk.status === "hearing" && "text-primary",
+            (talk.status === "working" || talk.status === "speaking") &&
+              "motion-safe:animate-pulse",
+            asleep && "opacity-50",
+          )}
+        />
+        <span className="truncate">{text}</span>
+      </Button>
+      <SharedTooltipTrigger
+        render={
+          <Button
+            aria-label={sleepLabel}
+            aria-pressed={asleep}
+            onClick={onSleep}
+            size="icon-sm-pill"
+            variant="ghost"
           />
-          <span className="truncate">{text}</span>
-        </Button>
-        <SharedTooltipTrigger
-          render={
-            <Button
-              aria-label={sleepLabel}
-              aria-pressed={asleep}
-              onClick={onSleep}
-              size="icon-sm-pill"
-              variant="ghost"
-            />
-          }
-          label={sleepLabel}
-          side="bottom"
-        >
-          {asleep ? <MicOffIcon /> : <MicIcon />}
-        </SharedTooltipTrigger>
-        <SharedTooltipTrigger
-          render={
-            <Button aria-label={endLabel} onClick={onEnd} size="icon-sm-pill" variant="ghost" />
-          }
-          label={endLabel}
-          side="bottom"
-        >
-          <XIcon />
-        </SharedTooltipTrigger>
-      </div>
-    </div>
+        }
+        label={sleepLabel}
+        side="bottom"
+      >
+        {asleep ? <MicOffIcon /> : <MicIcon />}
+      </SharedTooltipTrigger>
+      <SharedTooltipTrigger
+        render={
+          <Button aria-label={endLabel} onClick={onEnd} size="icon-sm-pill" variant="ghost" />
+        }
+        label={endLabel}
+        side="bottom"
+      >
+        <XIcon />
+      </SharedTooltipTrigger>
+    </TalkPillFrame>
   );
 }

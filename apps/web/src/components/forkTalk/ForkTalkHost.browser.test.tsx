@@ -3,7 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { readTalk, type TalkView } from "../../forkTalk/talkSession";
 import { render } from "../../../test/render";
 import { ForkTalkHost, ForkTalkPill } from "./ForkTalkHost";
-import { isTalkToggle } from "./useOpenTalk";
+import { isTalkToggle } from "./talkControls";
 
 const pill = (view: Partial<TalkView>) => {
   const actions = { onOpen: vi.fn(), onSleep: vi.fn(), onEnd: vi.fn() };

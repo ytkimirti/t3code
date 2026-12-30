@@ -97,7 +97,7 @@ export const isTalkThreadSpoken = (environmentId: string, threadId: string) =>
   view.thread?.threadId === threadId &&
   view.thread.environmentId === environmentId;
 
-export function startTalk() {
+function startTalk() {
   if (session) return;
   session = new TalkSession();
   void session.start();
@@ -105,6 +105,11 @@ export function startTalk() {
 
 export function stopTalk() {
   session?.close(null);
+}
+
+export function toggleTalk() {
+  if (session) stopTalk();
+  else startTalk();
 }
 
 /** Stops listening until "wake up" or another press, and back. */
