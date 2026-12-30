@@ -29,7 +29,7 @@ interface TalkJob {
   readonly toldRequestId: string | null;
 }
 
-export function jobState(thread: SidebarThreadSummary): JobState {
+function jobState(thread: SidebarThreadSummary): JobState {
   const { request } = resolveBackgroundThreadRequest(thread);
   if (request !== null) return request;
   const run = thread.latestRun;
