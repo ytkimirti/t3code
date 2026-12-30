@@ -12,8 +12,10 @@ import {
   useForkWebAppSlot,
   useForkWebAppConfig,
 } from "../../forkWebApp";
+import { stopTalk, useTalk } from "../../forkTalk/talkSession";
 import { observeResize } from "~/lib/observeResize";
 import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
+import { ForkWebAppTalk } from "./ForkWebAppTalk";
 
 /** `slot`: the element measured, so a box left from an earlier visit is never shown. */
 type Rect = { slot: HTMLElement; left: number; top: number; width: number; height: number };
@@ -28,6 +30,7 @@ export function ForkWebAppFrame() {
   const origin = forkWebAppOrigin(config.url);
   const src = origin ? config.url.trim() : null;
   const slot = useForkWebAppSlot();
+  const talk = useTalk();
   const gt = useGT();
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [rect, setRect] = useState<Rect | null>(null);
@@ -156,17 +159,25 @@ export function ForkWebAppFrame() {
           zIndex: -1,
         };
   return (
-    // oxlint-disable-next-line react/iframe-missing-sandbox -- the configured app needs its own origin, scripts, storage and sockets
-    <iframe
-      aria-hidden={!shown}
-      allow="geolocation; microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay"
-      className="border-0 bg-background"
-      key={src}
-      ref={frameRef}
-      src={src}
-      style={style}
-      tabIndex={shown ? 0 : -1}
-      title={config.name.trim() || gt`Web app`}
-    />
+    <>
+      <ForkWebAppTalk
+        frameRef={frameRef}
+        onFramedTalk={stopTalk}
+        origin={origin}
+        talking={talk.status !== "off"}
+      />
+      {/* oxlint-disable-next-line react/iframe-missing-sandbox -- the configured app needs its own origin, scripts, storage and sockets */}
+      <iframe
+        aria-hidden={!shown}
+        allow="geolocation; microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay"
+        className="border-0 bg-background"
+        key={src}
+        ref={frameRef}
+        src={src}
+        style={style}
+        tabIndex={shown ? 0 : -1}
+        title={config.name.trim() || gt`Web app`}
+      />
+    </>
   );
 }
